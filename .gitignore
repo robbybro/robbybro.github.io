@@ -9,7 +9,7 @@
 # review screenshots that stay on this machine (four are kept, tracked, in shots-kept/)
 docs/review/2026-11-12-extra-adventures-load-animation/shots/
 
-# video never enters this repo (artifacts/bike-fit keeps every video and measurement on the device)
+# video never enters this repo (a page that handles personal video is a private artifact on Beelzebub)
 *.mp4
 *.mov
 *.webm

@@ -22,8 +22,6 @@ def git_dates(rel):
     return (log[-1], log[0]) if log else ("", "")
 
 UNLISTED = re.compile(r'<meta\s+name="artifact-index"\s+content="unlisted"')
-# Kept out of the index even if its marker is ever lost: the page handles personal fit data.
-NEVER_LISTED = {"bike-fit"}
 
 cards = []
 unlisted = []
@@ -116,7 +114,7 @@ page = f"""<!doctype html>
 </html>
 """
 # An unlisted page must leave no trace in the index: not as a card, not inside another card's text.
-leaked = sorted(slug for slug in NEVER_LISTED.union(unlisted) if slug in page)
+leaked = sorted(slug for slug in unlisted if slug in page)
 if leaked:
     sys.exit(f"refusing to write artifacts/index.html: unlisted artifact appears in it: {', '.join(leaked)}")
 
