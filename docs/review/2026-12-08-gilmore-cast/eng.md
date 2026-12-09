@@ -1,0 +1,87 @@
+---
+seat: eng
+agent: hatch-eng (fresh instance, no part in the build)
+round: 1
+date: 2026-12-08
+range: d77c040..c62a721
+---
+
+# Engineer review, round 1: gilmore-cast
+
+Counts: P1 0 · P2 1 · P3 11 · cross-seat 4.
+
+## Findings
+
+1. P2 — `fetch.py` publishes an empty file and exits 0 when TMDB changes a field, and the page then renders four empty lists with no error. — `model/fetch.py:440-448` (no floor after the build), `app.js:92` (an empty `people` array passes the shape check) — Reproduced: renaming `total_episode_count` in the two series files made `build_people` return 0 people (`cast members left out (bad field): 930`), and `to_js` wrote `"people":[\n\n],"movies":[\n\n]`; `main()` would then write it and print `wrote data/cast.js: 0 cast members`. The same happens if `vote_count` or `revenue` changes shape (every movie lands in "movies with a bad field", regulars stay listed with zero hits). The commit is by hand, so a person sees the line, but the repo auto-pushes within 5 minutes of that commit. A bundler that returned 0 rows for months is the history this repeats (principle 7, 18). Smallest fix: before `open(OUT, "w")`, exit 1 and write nothing when published people < 50% of the people in the existing `cast.js`, or published movies < 50% of the existing count, or any single drop reason exceeds 5% of the pool it came from; in `app.js:92` also return `null` (load-error) when `people.length === 0 || movies.length === 0`. Add a test that feeds `main`'s build step the renamed-field cache and asserts exit 1. Today nothing tests `main()` at all (finding 9).
+
+2. P3 — `writeUrl` calls `history.replaceState` on every render, including every keystroke in the search box, though the URL has not changed; and it can throw. — `app.js:424`, `app.js:435-440` — Community reports (Apple developer forums, WebKit bugzilla; no primary Apple page found, so this is capped at P3) say Safari throws `SecurityError` after about 100 `replaceState` calls in a 10 to 30 second window; fast typing or a held Delete key on the search field can reach that. `render()` ends with `writeUrl`, so the DOM is already right, but in `goToPerson` (`app.js:466`) a throw skips the scroll, focus and highlight below it. The same call throws in Chrome and Safari when the page is opened from `file://` with a changed query. Smallest fix: build the target string, return early if it equals `location.pathname + location.search + location.hash`, and wrap the call in `try { } catch (e) { }` (a lost URL update is not worth a broken page).
+
+3. P3 — `fetched` is the oldest raw file's modification time; any copy that does not preserve times silently makes old data look new, which defeats the six-month rule the date exists for. — `model/fetch.py:378-381` — `cp -r`, `rsync` without `-t`, or restoring the cache to another machine resets every mtime to the copy day, and the page then shows a fresh date and never expires. Smallest fix: write the pull time into each raw file when it is fetched (`{"_pulled": "<iso>", ...}` or a sidecar `pulled.json` written by `write_raw`) and take the minimum of those. Related and fine: a plain `fetch.py` run does not reset `fetched` (README says to use `--refresh`, correct); a half-finished `--refresh` leaves a mixed cache, so a later plain run still reports the old date (conservative, correct).
+
+4. P3 — `--refresh` cannot resume: after an abort at call 4,000 of 5,500 (20 consecutive failures, or one HTTP 5xx, which `call_api` never retries), the next `--refresh` fetches all 5,500 again. — `model/fetch.py:117-139`, `fetch.py:221-224` — A 500, 502 or 503 is returned as a hard `fail` on the first try (only 429 and TMDB code 25 retry), so one flaky response ends the run with exit 1 after the whole queue drains. Smallest fix: retry 5xx twice with the same back-off, and have `--refresh` skip files whose mtime is newer than the run's start time.
+
+5. P3 — The unknown-box-office list (2,206 movies, about 16,000 elements, 2,708 cast lines, measured from `data/cast.js`) is built in one synchronous pass on first open, and `render()` rebuilds every visible row on every keystroke and radio change (up to 459 guest rows at $25 million after "Show all"). — `app.js:427-431`, `app.js:359-425` — Desktop cost is small (`buildModel` takes 1.8 ms in node; the unsorted DOM build was not timed on a phone, unverified). Smallest fix: build the list into a `DocumentFragment`, add `content-visibility: auto` to `.movie` in `style.css`, and debounce the `input` handler by about 120 ms.
+
+6. P3 — The browser suite and the pinned-number tests will fail on 2027-06-06 for a reason that is not a bug: the page tests load the real `cast.js` with the real clock, and the page (correctly) hides itself after 180 days. — `tests/page.test.js:15-60` (no clock control), `tests/page.test.js:67` — Same day the page expires, every page test except the two that replace data reports a failure. Smallest fix: `context.addInitScript` to pin `Date.now()` to `fetched` + 1 day in `open()`, and keep the one dedicated expiry test.
+
+7. P3 — The browser suite's dependency is undeclared: no `package.json` in the repo, and the documented path is an `npx` cache folder (`/Users/robby/.npm/_npx/e41f203b7505f1fb/node_modules/playwright`) that npm may delete. — `tests/page.test.js:3,14-17`, `README.md:23` — Maintenance check (fetched 2026-12-08): playwright is Microsoft's, 102,133 GitHub stars, 26 open issues, last push 2026-12-09, Apache-2.0, not archived, 196,845,217 npm downloads in the week of 2026-12-01 to 12-07; no concern about being stranded, and only the one test file touches its API. Smallest fix: one line in the README naming the install that exists (`npm i --prefix ~/.cache/gilmore-cast/pw playwright@1.61.1`) and the browser-install command.
+
+8. P3 — README gaps for an operator at the phone: it does not say that a pull needs network and Keychain access (sandbox off, a session at the mini), that a full `--refresh` is roughly 5,500 calls, that the calendar event it names was created by the lead (not verified here: the build record lists it as "not created or checked"), or that `docs/review/README.md` has no line for this run yet. — `README.md:13-26,61`, `docs/review/README.md` — Smallest fix: one sentence under Run, and the Lead adds the index line.
+
+9. P3 — Untested behaviours (list, per the standing note): the three functions that most need a test are `main()` (the 20-vote filter, `fetched`, the written file; see finding 1), `oldest_date` (`fetch.py:378`), and `goToPerson`/`followHash` in `app.js` (browser suite only, not run here). The rest of `fetch.py` and the pure page functions are covered, and the numbers are pinned: the logic test "the numbers the request expects" would fail on a regression in Melissa McCarthy 14, Sean Gunn 9, Lauren Graham 3, Alexis Bledel 1.
+
+10. P3 — Hard-coded dates against the lead's rule "not a date other than the pull date": the footer sentence reads "Gilmore Girls (2000 to 2007) and Gilmore Girls: A Year in the Life (2016)" in `index.html:97`, and `NAMED_MOVIE_ID = 9779` in `app.js:16` (disclosed in build.md item 15). — Both are proper-noun facts, not computed numbers, and the named-movie line today fires only for Alexis Bledel (the only person in that movie in the data), so there is no visible drift. No change needed unless the lead wants the sentence's years left out.
+
+11. P3 — Firefox restores radio state on a soft reload after scripts run; `readUrl()` sets `radios[i].checked` before DOMContentLoaded, so the restored radio could disagree with `state.setting`. — `app.js:442-448` — Reasoned, unverified (not run in Firefox). Smallest fix: add `autocomplete="off"` to the six radios, as the search field already has.
+
+12. P3 — The 20-vote rule cannot be audited offline: 5,033 credited movies were never looked up, and any of them with real box office and fewer than 20 TMDB votes is invisible to the hit counts. — `model/fetch.py:420-421` — No offline fix; the footer states the rule (lead row 15). Counting it as a known limit, not a bug.
+
+## Question-by-question answers
+
+1. Does it do what the plan says? Yes, with these disclosed or minor narrowings and widenings. Narrowed: the vote count is not published (build.md item 7, within S 2.2 "only what the page renders"); `fetched` is the oldest raw file's date, not the pull date (item 10; conservative, but see finding 3); search does not cover the unknown list (the plan lists three lists, so correct). Widened: the named-movie line is keyed by movie id and shown for anyone in that movie, today only Bledel (finding 10). Lead rows 1 to 18 are all present in `index.html` and `app.js`; the footer lines run (a) to (e) in order; one external link; no image but the logo; CSS-object-model bar widths under `style-src 'self'`.
+
+2. Correctness. Independent recount from `~/.cache/gilmore-cast/raw/` with my own script (not importing `fetch.py`): summed episodes across both series (933 people, 44 regulars; Gregg Henry and Wayne Wilcox sit at exactly 10 and are regulars); `Self`, `Himself`, `Herself`, `archive footage` dropped; revenue 0 as unknown; billing = TMDB order + 1; one credit per person per movie (earliest billing kept; no duplicate cast entry in any of the 4,493 movies). Hit counts for all 734 people at all six settings equal `app.tally`: 4,404 checks, 0 mismatches. Spot checks: Melissa McCarthy 14 at $100 million (22, 19, 14, 10, 2, 0 across the six settings), Sean Gunn 9 (9, 9, 9, 8, 7, 2), Alexis Bledel 1 (3, 1, 1, 0, 0, 0), Lauren Graham 3. Rows shown match the counts: regulars with hits plus regulars with none equal 44 at every setting (35+9, 30+14, 26+18, 15+29, 6+38, 3+41); guests with hits 459, 411, 338, 237, 70, 19; shared movies, regulars only, 8, 6, 5, 4, 4, 0, with guests 348, 275, 188, 103, 29, 4. Sort: hits, then biggest movie, then name, then id; deterministic. The "Self - Narrator" style variants the lead's rule keeps: 80 distinct credits kept in the cache, none in a movie at $25 million or more (checked).
+   The rounding rule: exhaustive check over all 4,493 movies and all six settings, comparing the displayed amount to hit membership: 0 contradictions (a rounded "$N million" with N at a setting always means a hit at that setting). Edges checked: 24,500,000 reads "$24 million"; 199,500,000 reads "$199 million"; 999,999,999 reads "$999 million"; 499,999 reads "under $1 million" and 500,000 reads "$1 million"; 1,049,999,999 reads "$1.0 billion"; 1,050,000,000 reads "$1.1 billion".
+
+3. `fetched` and expiry. `fetched` = local date of the oldest file in the `used` list = 2026-12-08; correct for this pull. `isExpired` compares `Date.now()` with `Date.UTC(y, m-1, d)`; the error is under one day and in the safe direction for west-of-UTC machines; the page expires at 2027-06-06 00:00 UTC (June 5, 5:00pm Pacific), before the hard deadline of 2027-06-08. No DST bug (UTC arithmetic). `longDate` parses the string and never builds a `Date`, so it is timezone-safe. A partial refresh leaves the old date (conservative); the weak spot is mtime as the source (finding 3).
+
+4. URL state and lists. `?bar=` accepts only the six values and falls back silently; `?guests=1`; `#p<id>` is parsed with `^#p(\d{1,12})$`, so a bad id is a no-op. Empty states: the next-lower button is absent only at $25 million (no lower), correct. At $1 billion with guests off the shared list says "No movie has two or more regulars...", with a lower button (builder's change 4, correct: with guests there are 4). "Show all N" uses the filtered count and appears only above 10 (movies) or 25 (guests). Search folds accents on both sides and covers the regulars, shared and guest lists; the count line under it matches. The unknown list is built on first open (finding 5).
+
+5. Platform behaviour (verified = run on that hardware; reasoned = from the code and specs; unverified = not run and not reasoned with confidence):
+   | Behaviour | Android Chrome | iOS Safari | Desktop |
+   |---|---|---|---|
+   | `details`/`summary` with the grid inside the summary, marker hidden both ways (`list-style`, `::-webkit-details-marker`) | unverified (desktop Chromium at 390 px with touch on, run by the builder) | reasoned | verified in Chromium by the builder's suite (not re-run by me) |
+   | Radio group: native radios stacked under the labels, arrow keys, 48 px | unverified | reasoned (tap lands on the overlaid input) | verified in Chromium (builder's suite) |
+   | `replaceState` per render | reasoned fine | reasoned: may throw past the rate limit (finding 2) | reasoned fine |
+   | `el.style.width` under meta CSP `style-src 'self'` | reasoned (CSS object model is not blocked by the policy) | reasoned | verified in Chromium (builder); Firefox and desktop Safari unverified |
+   | 16 px search input, no `100vh` | unverified | reasoned | n/a |
+   | Touch targets 44 to 48 px | verified by measurement in desktop Chromium emulation only | unverified | n/a |
+   I did not run the browser suite (below), so nothing in this table is verified by this seat.
+
+6. Operability. A refresh: `python3 artifacts/gilmore-cast/model/fetch.py --refresh`, then commit `data/cast.js` by path; stdout ends with one summary line, stderr lists every drop with a count; exit 1 on any failed call; nothing is written on a partial pull. Roll back: `git revert`. Logs: stderr only. What breaks on a TMDB field change: finding 1. README is accurate for the commands, the rules table (checked against the code line by line) and the dates; gaps in finding 8. `artifacts/index.html`: I cloned the repo at `c62a721` to a temp folder and ran `python3 artifacts/build.py`: `wrote artifacts/index.html (13 artifacts)` and `git status` clean, so the committed index equals the generator's output. The diff against the parent moved Seahawks × Packers, Coffee Dial-In, Willamette and Cross-Washington up with new "updated" dates because their folders had commits since the index was last built (the hourly refresh commits); the lede reads 13, and no card text changed. Correct.
+
+7. Dependencies. The change adds no library to the page or script. `fetch.py` uses only the standard library plus `curl` and `security`. The one tool outside the repo is Playwright for the browser test (finding 7), healthy.
+
+8. The one thing I would not have shipped: the unguarded write in `fetch.py` (finding 1). Everything else is a note.
+
+## Scope drift against `lead.resolutions.md`
+
+None that changes behaviour. Disclosed changes in build.md items 1 to 20 are all inside a seat's domain rule or are the builder's tie-breaks; I read each against the code and agree with 4, 5, 10, 11, 15, 16 and 20. Item 10 (`fetched` = oldest file) is a real change to security 2.6 ("the ISO date of the pull") and is better, except for the mtime source.
+
+## Commands run
+
+| Command (repo root) | Result |
+|---|---|
+| `python3 -m unittest discover -s artifacts/gilmore-cast/tests` | Ran 37 tests, OK |
+| `node --test artifacts/gilmore-cast/tests/logic.test.js` | tests 19, pass 19, fail 0, skipped 0 |
+| `node --test artifacts/gilmore-cast/tests/page.test.js` (needs Chromium) | **Not run**: Chromium cannot start in the command sandbox; the builder's 24 of 24 is unchecked by this seat |
+| `python3 artifacts/gilmore-cast/model/fetch.py` (warm) | Read the code first: with every file cached `fill` returns before the key is read and writes only `data/cast.js`; confirmed in-process that 0 files are missing (4,493 wanted, 4,493 cached, `gone.json` empty). Output: `API calls made: 0`; SHA-256 before and after both `bd4673172717f2f6f67e148149a63b72b8590243f97059057ed0dbf35bf943ae`; `git status` shows no change to a tracked file (untracked: `__pycache__`, `captures/`, and two seat files that are not mine) |
+| `python3 artifacts/build.py` in a throwaway clone | 13 artifacts, no diff; clone deleted |
+| My own scripts in `$TMPDIR` (recount from raw, rounding sweep, DOM size) | Results quoted above; nothing written in the repo |
+| Network | No call to TMDB. Fetched only the Playwright maintenance numbers (GitHub API, npm downloads API) and one web search on the `replaceState` limit |
+
+## Checked and found clean
+
+Regular/guest split at 10 (boundary at exactly 10), acting-credit filters, revenue 0 as unknown, billing + 1, 20-vote lookup rule against the cached data, same-person dedup, sort and tie rules, hit counts at all six settings against an independent recount, rounding versus membership across all 4,493 movies, warm-run idempotence, the textContent-only sinks, the ASCII-only escaped data file, `index.html` regeneration, and no new dependency.
+
+cross-seat: (CISO) 2,815 of the raw cache files carry mode 644 and were written at 8:08pm before the script's own run (the script writes 600), so something other than `fetch.py` populated the cache first; the script re-validates every file on read, so the data is safe, but those fetches were not under the key-handling rules. (CISO / policy) The person-level adult flag drops Traci Lords's whole record, including mainstream credits (Blade, $131 million; Serial Mom), with the count printed; a policy call, not an error. (Content designer) `index.html:25` still says "Turn on JavaScript to see the cast tables" though the build has no tables; Edward Herrmann's lead name reads "Richard Gilmore, Richard Gilmore (archive sound) (uncredited)" (builder item 1). (UX researcher) at widths between 540 and 640 px the six options are `auto-fit` and wrap 5 + 1 with the last button stretched; at 390 px the 3 × 2 holds.
