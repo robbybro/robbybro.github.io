@@ -99,14 +99,24 @@ test("data older than 180 days is expired; an unreadable date is expired", () =>
 });
 
 test("search text ignores case and accents", () => {
-  assert.equal(app.fold("Zoë KIRK"), "zoe kirk");
+  assert.equal(app.fold("Zo\u00eb KIRK"), "zoe kirk");
 });
 
 test("a file of the wrong shape gives no model; bad records are skipped", () => {
-  for (const bad of [undefined, null, {}, { people: [], movies: [] }, { people: [], movies: [], fetched: "x" },
-    { people: {}, movies: [], fetched: "2026-12-08" }]) {
-    assert.equal(app.buildModel(bad), null);
+  const one = { id: 1, name: "A", episodes: 12, characters: ["X"] };
+  const film = { id: 10, title: "Known", year: 2000, revenue: 5e8, cast: [[1, 0]] };
+  for (const bad of [undefined, null, {}, { people: [], movies: [] }, { people: [one], movies: [film], fetched: "x" },
+    { people: {}, movies: [film], fetched: "2026-12-08" },
+    // An empty list is a broken pull, never a cast with no movies: the page must say the data did not load.
+    { people: [], movies: [], fetched: "2026-12-08" }, { people: [], movies: [film], fetched: "2026-12-08" },
+    { people: [one], movies: [], fetched: "2026-12-08" }, { people: [one], fetched: "2026-12-08" },
+    { movies: [film], fetched: "2026-12-08" },
+    // Records that all fail validation leave an empty list too.
+    { people: [{ id: "1", name: "A", episodes: 1, characters: [] }], movies: [film], fetched: "2026-12-08" },
+    { people: [one], movies: [{ id: 10, title: "No cast we know", year: 2000, revenue: 5e8, cast: [[99, 0]] }], fetched: "2026-12-08" }]) {
+    assert.equal(app.buildModel(bad), null, JSON.stringify(bad));
   }
+  assert.notEqual(app.buildModel({ people: [one], movies: [film], fetched: "2026-12-08" }), null);
   const m = app.buildModel({ fetched: "2026-12-08", people: [
     { id: 1, name: "A", episodes: 12, characters: ["X", 7, ""] }, { id: "2", name: "B", episodes: 1, characters: [] }, null,
   ], movies: [
@@ -199,6 +209,34 @@ test("shared movies: two or more in scope, most cast members first, then box off
   }
 });
 
+test("every published movie, cast member and cast pair can be shown at some setting", () => {
+  // The page's own rules, run at all six settings: a row's hits and the lines under them, the named movie
+  // beside a regular with no hits, and the unknown-box-office list. Anything else in the file is never rendered.
+  const pairs = new Set();
+  const people = new Set(model.regulars.map((p) => p.id));
+  for (const s of SETTINGS) {
+    for (const [group, regular] of [[model.regulars, true], [model.guests, false]]) {
+      for (const entry of app.ranked(group, million(s))) {
+        const lines = entry.hits.length ? entry.hits.concat(entry.under) : (regular && entry.named ? [entry.named] : []);
+        if (entry.hits.length) { people.add(entry.person.id); }
+        for (const credit of lines) { pairs.add(credit.movie.id + ":" + entry.person.id); }
+      }
+    }
+  }
+  for (const movie of model.unknown) {
+    for (const entry of movie.cast) { people.add(entry.person.id); pairs.add(movie.id + ":" + entry.person.id); }
+  }
+  const unseenPairs = [], unseenMovies = [];
+  for (const movie of model.movies) {
+    const seen = movie.cast.filter((entry) => pairs.has(movie.id + ":" + entry.person.id));
+    if (!seen.length) { unseenMovies.push(movie.title); }
+    if (seen.length !== movie.cast.length) { unseenPairs.push(movie.title); }
+  }
+  const unseenPeople = [...model.byId.values()].filter((p) => !people.has(p.id)).map((p) => p.name);
+  assert.deepEqual([unseenMovies.length, unseenPairs.length, unseenPeople.length], [0, 0, 0],
+    `never shown: ${unseenMovies.length} movies, ${unseenPairs.length} movies with an unshown cast pair, ${unseenPeople.length} cast members`);
+});
+
 test("search matches a character or an actor, any case", () => {
   const p = model.regulars[0];
   assert.equal(app.matches(p, ""), true);
@@ -210,6 +248,9 @@ test("search matches a character or an actor, any case", () => {
 test("the 2026-12-08 pull: the numbers the request expects", { skip: !FIRST_PULL }, () => {
   const hits = (name) => app.tally(person(name), million(100)).hits;
   assert.equal(model.regulars.length, 44);
+  assert.deepEqual([model.byId.size, model.movies.length, model.unknown.length], [694, 3814, 2206]);
+  assert.equal(person("Edward Herrmann").character, "Richard Gilmore");
+  assert.equal(person("Edward Herrmann").episodes, 153);
   assert.equal(hits("Melissa McCarthy").length, 14);
   assert.equal(hits("Sean Gunn").length, 9);
   assert.equal(hits("Lauren Graham").length, 3);

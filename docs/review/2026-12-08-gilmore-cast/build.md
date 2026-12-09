@@ -94,7 +94,7 @@ Met = built and checked as written. Changed = built differently; the reason is i
 |---|---|---|---|
 | S1.1 | Key from the Keychain only | Met | `grep -nE "environ\|getenv\|argv\|\.env\|api_key *=" model/fetch.py`: no lines |
 | S1.2 | curl on stdin; no URL in argv; flags | Met | `grep -nE "urlopen\|requests\|http.client"`: no lines. Three `subprocess.run` calls: `security`, `curl` (key only in `input=`), `git rev-parse`. Script test `Calls.test_key_goes_to_curl_on_stdin…` |
-| S1.3 | Key never printed | Met | Network off (dead proxy), real key: 23 calls, "failed /movie/601: HTTP 0, curl exit 7", "stopped after 20 consecutive failed calls", exit 1; key occurrences in the output 0, `api_key` or `?` occurrences 0. Wrong service name: "key not found in Keychain \`tmdb-api-wrong-name\`", exit 2 |
+| S1.3 | Key never printed | Met | First attempt at "network off" was not off: the sandbox still allowed the TMDB host, so 2 real calls (`/movie/603`, `/movie/604`) reached TMDB and succeeded; their results went to a temp folder that was deleted, and nothing was printed but the two counts (corrected in the fix pass, F21). The check was then rerun against a dead proxy, which stands in for the network being off but is not the same thing (curl never reaches a network): real key, 23 calls, "failed /movie/601: HTTP 0, curl exit 7", "stopped after 20 consecutive failed calls", exit 1; key occurrences in the output 0, `api_key` or `?` occurrences 0. Wrong service name: "key not found in Keychain \`tmdb-api-wrong-name\`", exit 2 |
 | S1.4 | Short key: exit 2 before any call | Met | Script test `Key` |
 | S1.5 | Raw dumps outside the repo, 0700; refusal | Met | `~/.cache/gilmore-cast/raw/` is `drwx------`; script test `RawCacheLocation` |
 | S1.6 | `.gitignore` backstop | Met | `check-ignore -v` printed `.gitignore:3:raw/` for `raw/p1.json` and `.gitignore:9:all.json` for `all.json` |
@@ -248,3 +248,96 @@ Strings the builder composed (no seat supplied them): "Hits at {setting} or more
 | Leave out TV role strings such as "(archive sound) (uncredited)" | A data rule the lead did not set |
 | Put the search above the lists | The UX researcher's call |
 | Give `build.py` a date for a not-yet-committed artifact | A change to a shared script |
+
+## Fix pass (2026-12-08, after two review rounds: 0 P1, 19 P2)
+
+Source: `fix-list.md` rows F1 to F21. Nothing under "Not fixing" was touched. Not reviewed.
+
+| Item | Value |
+|---|---|
+| Commit | The one commit that adds this section (hash in the hand-back); parent `c62a721` |
+| API calls | 0. `data/cast.js` was rebuilt from the warm raw cache |
+| `artifacts/index.html` | Unchanged: `build.py` run in a throwaway clone holding the new files gave a byte-identical index, so it is not in the commit |
+| Files | `.gitignore`, `README.md`, `app.js`, `data/cast.js`, `index.html`, `model/fetch.py`, `style.css`, the 3 test files, this file. The seats' review files, `fix-list.md` and `captures/` are the Lead's and are not in this commit |
+
+### Before and after
+
+| Measure | Before (`c62a721`) | After | Row |
+|---|---|---|---|
+| Movies published | 4,493 | 3,814 (679 fewer) | F4 |
+| Cast members published | 734 | 694 (40 fewer) | F4 |
+| `data/cast.js` | 481,104 bytes | 414,230 bytes | F4, F14 |
+| Edward Herrmann, episodes | 154 | 153 | F14 |
+| Edward Herrmann, characters | "Richard Gilmore", "Richard Gilmore (archive sound) (uncredited)" | "Richard Gilmore" | F14 |
+| Regulars | 44 | 44 | |
+| Unknown-box-office movies | 2,206 | 2,206 | |
+| Hits at $100 million: Melissa McCarthy, Sean Gunn, Lauren Graham, Alexis Bledel | 14, 9, 3, 1 | 14, 9, 3, 1 | |
+| Top five rows on a 390 x 844 screen | fifth row ended at 787 px | fourth row ends at 819 px; the fifth ends at 897 px, below the fold | F1 |
+
+### Tests (final run, after the last code change)
+
+| Suite | Result | Was |
+|---|---|---|
+| Script: `python3 -m unittest discover -s artifacts/gilmore-cast/tests` | 61 ran, 61 passed | 37 |
+| Page logic: `node --test artifacts/gilmore-cast/tests/logic.test.js` | 20 ran, 20 passed, 0 skipped | 19 |
+| Browser, sandbox off: `PLAYWRIGHT_PATH=<folder holding the playwright module> node --test artifacts/gilmore-cast/tests/page.test.js` | 25 ran, 25 passed, 0 skipped | 24 |
+
+Browser: Playwright 1.61.1 from the folder the Lead named, with its Chromium. Measured on the final files at 390 x 844 light, 390 x 844 dark with `?bar=25&guests=1`, 1280 x 900 light and dark: console empty in all four, no sideways scroll in any.
+
+Do the new tests fail when a fix is undone? Each change was reverted after its check.
+
+| Fix undone | Suite | Result |
+|---|---|---|
+| Page accepts empty lists (F2) | logic | 1 failed |
+| Floor check never refuses (F2) | script | 3 failed |
+| Pruning removed from the run (F4) | script | 1 failed |
+| Old data file, before pruning (F4) | logic | 1 failed: "never shown: 679 movies, 800 movies with an unshown cast pair, 40 cast members" |
+| Archive roles kept (F14) | script | 2 failed |
+| Pull date not read from the record (F16) | script | 4 failed |
+| Address written on every render (F15) | browser | 1 failed |
+| No text between character and actor in the no-hits list (F3) | browser | 1 failed |
+
+### Row by row
+
+| # | Result | What was done, and the evidence |
+|---|---|---|
+| F1 | Done | Search is the first thing under the jump line, above the control. Label "Find a character or actor in all three lists". The status line is hidden until the field has text, then reads for example "Matches: 1 regular, 4 shared movies, 1 guest."; each part is a link (`#most-hits`, `#connected`, `#guests`, static in `index.html`) with a 44 px tap height. Following a link keeps the search. Browser test "search sits above the control…". Cost, as the UX researcher said: one row of the first screen (table above) |
+| F2 | Done | `shortfalls()` in `fetch.py`: fewer than 40 regulars, 500 cast members or 1,000 movies in the output, or more than 5% of the series cast records dropped for a bad field, and the run prints "refusing to write data/cast.js: …" with every shortfall named, exits 1 and leaves the file as it was. The 5% is (bad field + no usable id) over (kept + adult flag + those). `app.js`: no valid cast member or no valid movie gives the load-error state. Tests: one per floor (`Floors`, 6 tests), the renamed-field cache end to end (`WholeRun`, 3 tests), logic test with 13 bad shapes, browser test with an emptied `people`, an emptied `movies` and a renamed key |
+| F3 | Done | A text node ", " between the two names; the CSS gap is gone. Browser test compares each line's text with character + ", " + actor |
+| F4 | Done | `prune_unreachable()` mirrors the page: unknown box office stays (the list at the foot), $25 million or more stays (a hit for everyone in it), a smaller movie stays only for a cast member who shows it as one of the two just under a setting (or as the named movie beside a regular with no hits). Result 679 movies and 40 people fewer, the seats' numbers exactly. Test: logic "every published movie, cast member and cast pair can be shown at some setting" runs the page's own functions at all six settings |
+| F5 | Done | Label never changes. On: 2 px outline, bold, a CSS-drawn check mark before the label, no fill; `aria-pressed` carries the state. Browser test reads the computed background (transparent both ways), weight and the mark |
+| F6 | Done | Guest rows: actor first, then "Peyton Sanders, 1 episode". Regulars unchanged. Cast lines in shared movies and in the unknown-box-office list follow the same rule per person |
+| F7 | Done | "Movies with two or more regulars, at $100 million or more worldwide." / "…regulars or guests…", computed. Browser test checks both |
+| F8 | Changed | Shared movies: done as written (name on line one as the button, muted line two "Lauren Graham · 157 episodes · Billed 3rd"; several characters stay comma-separated: "Mr. Fink, Town Elder · 2 episodes · Billed 69th"). The unknown-box-office list was not named in the row: it keeps one line per person, with the same " · " separators, because it holds 2,708 cast lines |
+| F9 | Done | "Biggest hit: Avengers: Endgame, $2.9 billion" |
+| F10 | Done | "No cast member matches. Try a first name." in all three places |
+| F11 | Done | "No regular has a movie that earned $100 million or more worldwide." "0 hits" and the next-lower button stay |
+| F12 | Done | Verbatim. Browser test also moves the clock on the real file: shown on day 180, hidden on day 181 |
+| F13 | Done | `aria-label` "Lorelai Gilmore, go to their hits", "Jon Hamm, go to their hits" (set with `setAttribute`, a fixed name and a non-URL value) |
+| F14 | Done | A series role whose character contains "archive" (any case) is dropped; that series then counts the episodes of the roles that are left, never more than its total. One role dropped in the whole pull. Edward Herrmann: 154 to 153 episodes, one character. "(uncredited)" and every other string untouched. Someone with only archive roles would not be a cast member (none in this pull) |
+| F15 | Done | `writeUrl` returns when the address is already right and wraps `replaceState` in try/catch. Browser test: 0 calls while typing 12 characters and opening a row, 1 for a real change; with a `replaceState` that always throws, the setting still changes and a person link still opens and focuses the row, console empty |
+| F16 | Changed | `pulled.json` in the raw cache maps each raw file to its pull date; `fetched` is the oldest of the files used and file times are never read (`grep -nE "getmtime\|st_mtime\|utime" model/fetch.py`: no lines). It is written once per lookup phase (up to three in a run: series, credits, details), in a `finally`, not once per run. A used file with no date stops the run ("no pull date on record for N raw files…") instead of guessing. The 5,435 files already in the cache were given 2026-12-08 by a one-off command, not by code. Tests: a copy with every file time set to 2100 still gives the recorded date; a missing date exits 1; a file pulled today is dated today while the oldest date still wins; `--refresh` moves the date. `pulled.json` is in the `.gitignore` backstop |
+| F17 | Done | "The Sisterhood of the Traveling Pants, 2005, earned $39 million, under $100 million." Same form everywhere |
+| F18 | Done | Votes and episodes sentences are two lines (the footer has six text lines now). Jump line `aria-label` "Jump to a section". "Guests (338 with hits) · Fewer than 10 episodes", the same number as "Show all 338 guests" |
+| F19 | Done | Last element of the data area, after Guests and directly above the source lines. Browser test checks the position |
+| F20 | Done | Every page test runs with `Date.now` set to the pull date plus one day. `autocomplete="off"` on the six radios |
+| F21 | Done | README: a pull needs the network and the Keychain; a full `--refresh` is about 5,500 calls; the 2027-05-07 row also names `~/.cache/gilmore-cast/raw/` and `~/git/ideas/gilmore-cast/research-data/*.out.txt`; the refusal cases and the new data rules. This file: row S1.3 now states the 2 real calls |
+
+### Side effects and one thing outside the list
+
+| What | Detail |
+|---|---|
+| Order of the no-hits regulars | Ties were settled by each person's biggest movie, including ones under $25 million. Those are no longer published for a regular with no hits, so within that group the order now falls to the biggest published movie, then the actor's name |
+| Security 1.10's second grep | Now returns nothing: "The Pallbearer" (the title that matched "bearer") was one of the 679 |
+| `fetch.py` now knows three page rules | The six settings, the two lines under a setting, and the named movie's id. `tests/test_fetch.py` fails if `index.html` or `app.js` disagree |
+| Invisible characters in source files (not in the fix list) | Where the first build meant to write escapes such as the zero-width and direction-control characters in `fetch.py`'s cleaning pattern, the files held the characters themselves: the editing tool had converted them. Behavior was right and tests passed, but a source file with invisible direction characters is a hazard. All five code and test files are plain ASCII now, with escapes, and a script test fails if any of them or `data/cast.js` stops being ASCII |
+| Not changed | The empty shared-list sentence (content finding 12) and "Turn on JavaScript to see the cast tables." are in neither list of `fix-list.md` |
+
+### Not verified in the fix pass
+
+| What | Status |
+|---|---|
+| iOS Safari, Android Chrome on a phone, Firefox, desktop Safari | Not run; Chromium only |
+| Screen readers (the new `aria-label`, the pressed state, the status line with links) | Not run |
+| Safari's limit on address changes | Not reproduced in Safari; the test uses a `replaceState` that always throws |
+| The live page after this commit | After the push; in the hand-back |

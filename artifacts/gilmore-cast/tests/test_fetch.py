@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tempfile
 import unittest
 
@@ -29,33 +30,33 @@ def read(name):
 
 class Strings(unittest.TestCase):
     def test_controls_and_direction_marks_are_removed(self):
-        self.assertEqual(fetch.clean("Ki‮rk​ \x07Gleason﻿", 120), "Kirk Gleason")
+        self.assertEqual(fetch.clean("Ki\u202erk\u200b \x07Gleason\ufeff", 120), "Kirk Gleason")
 
     def test_whitespace_collapses_and_newlines_become_one_space(self):
-        self.assertEqual(fetch.clean("  Lane\t\n Kim  ", 120), "Lane Kim")
+        self.assertEqual(fetch.clean("  Lane\t\n Kim \u00a0", 120), "Lane Kim")
 
     def test_nfc(self):
-        self.assertEqual(fetch.clean("Zoë", 120), "Zoë")
+        self.assertEqual(fetch.clean("Zoe\u0308", 120), "Zo\u00eb")
 
     def test_over_length_is_cut_with_an_ellipsis_not_dropped(self):
         cut = fetch.clean("x" * 500, 120)
         self.assertEqual(len(cut), 120)
-        self.assertTrue(cut.endswith("…"))
+        self.assertTrue(cut.endswith("\u2026"))
 
     def test_non_strings_and_empty_strings_are_none(self):
-        for value in (None, 7, ["a"], "", " ​ "):
+        for value in (None, 7, ["a"], "", " \u200b "):
             self.assertIsNone(fetch.clean(value, 120))
 
     def test_markup_survives_as_text_and_is_escaped_on_write(self):
         name = fetch.clean("<img src=x onerror=alert(1)>", 120)
         written = fetch.to_js({"source": "s", "fetched": "2026-12-08", "tv_ids": [1],
-                               "people": [{"id": 1, "name": name, "episodes": 1, "characters": ["A & B </script>"]}],
+                               "people": [{"id": 1, "name": name, "episodes": 1, "characters": ["A & B\u2028</script>"]}],
                                "movies": []})
-        for forbidden in ("<", ">", "&", " ", "</script"):
+        for forbidden in ("<", ">", "&", "\u2028", "</script"):
             self.assertNotIn(forbidden, written)
         self.assertTrue(written.isascii())
         body = written[len("window.GILMORE_CAST = "):].rstrip().rstrip(";")
-        self.assertEqual(json.loads(body)["people"][0]["characters"], ["A & B </script>"])
+        self.assertEqual(json.loads(body)["people"][0]["characters"], ["A & B\u2028</script>"])
 
 
 class Numbers(unittest.TestCase):
@@ -188,7 +189,7 @@ class Movies(unittest.TestCase):
             ({"revenue": -5}, "movies with a bad field"),
             ({"revenue": 10 ** 11}, "movies with a bad field"),
             ({"revenue": 1.5e8}, "movies with a bad field"),
-            ({"title": "​"}, "movies with a bad field"),
+            ({"title": "\u200b"}, "movies with a bad field"),
             ({"id": 11}, "movies with a bad field"),
             ({"adult": True}, "movies left out (adult flag)"),
             ({"release_date": ""}, "movies with no usable release year"),
@@ -392,6 +393,251 @@ class Cache(unittest.TestCase):
         self.assertEqual(fetch.read_raw(self.raw, "m1.json"), {"id": 1})
 
 
+class ArchiveRoles(unittest.TestCase):
+    def test_a_series_role_made_from_archive_material_goes_with_its_episodes(self):
+        drops = collections.Counter()
+        people = fetch.build_people([
+            tv(member(1, "Edward Herrmann", 153, [("Richard Gilmore", 153)])),
+            tv(member(1, "Edward Herrmann", 1, [("Richard Gilmore (archive sound) (uncredited)", 1)]),
+               member(2, "Two Parts", 5, [("Voice (ARCHIVE recording)", 2), ("Clerk (uncredited)", 3)])),
+        ], drops)
+        self.assertEqual(people[1]["episodes"], 153)
+        self.assertEqual(dict(people[1]["roles"]), {"Richard Gilmore": 153})
+        self.assertEqual(people[2]["episodes"], 3)
+        self.assertEqual(dict(people[2]["roles"]), {"Clerk (uncredited)": 3})      # every other string stays as given
+        self.assertEqual(drops["series roles left out (archive material)"], 2)
+
+    def test_someone_seen_only_in_archive_material_is_not_a_cast_member_and_not_a_bad_record(self):
+        drops = collections.Counter()
+        people = fetch.build_people([tv(member(3, "Only Archive", 2, [("Self (archive footage)", 2)]),
+                                        member(4, "Fine", 1, [("X", 1)]))], drops)
+        self.assertEqual(sorted(people), [4])
+        self.assertEqual(drops["cast members left out (bad field)"], 0)
+
+
+def film(mid, millions, *cast):
+    revenue = None if millions is None else millions * 1_000_000
+    return {"id": mid, "title": "T%d" % mid, "year": 2000, "revenue": revenue, "cast": [[pid, 0] for pid in cast]}
+
+
+class Reachable(unittest.TestCase):
+    """Only what the page can show at some setting is published (app.js holds the other half of the rule)."""
+
+    PEOPLE = {1: {"episodes": 20}, 2: {"episodes": 1}, 3: {"episodes": 1}, 4: {"episodes": 20}}
+    # 1 a regular with a hit; 2 a guest with a hit; 3 a guest with none; 4 a regular with none.
+
+    def kept(self, movies):
+        return {m["id"]: [pid for pid, _ in m["cast"]] for m in fetch.prune_unreachable(self.PEOPLE, movies)}
+
+    def test_hits_and_unknown_box_office_stay_with_their_whole_cast(self):
+        self.assertEqual(self.kept([film(100, 300, 1, 2, 3), film(104, None, 3), film(105, 25, 3)]),
+                         {100: [1, 2, 3], 104: [3], 105: [3]})
+
+    def test_a_small_movie_stays_only_as_one_of_the_two_just_under_a_setting_for_someone_with_a_hit(self):
+        kept = self.kept([film(100, 300, 2), film(101, 20, 2, 3), film(102, 10, 2), film(103, 5, 2), film(106, 8, 3)])
+        self.assertEqual(kept, {100: [2], 101: [2], 102: [2]})      # 103 is third under; guest 3 has no row at all
+
+    def test_a_regular_with_no_hits_keeps_only_the_named_movie(self):
+        named = fetch.NAMED_MOVIE_ID
+        self.assertEqual(self.kept([film(105, 15, 4), film(named, 12, 4), film(107, 9, 3), film(named + 1, 12, 3)]),
+                         {named: [4]})
+
+    def test_the_named_movie_takes_the_second_line_under_a_setting(self):
+        named = fetch.NAMED_MOVIE_ID
+        kept = self.kept([film(100, 300, 1), film(101, 20, 1), film(102, 10, 1), film(named, 5, 1)])
+        self.assertEqual(kept, {100: [1], 101: [1], named: [1]})
+
+    def test_a_guest_left_with_no_movie_is_not_listed(self):
+        roles = collections.Counter
+        people = {pid: {"id": pid, "name": "N%d" % pid, "episodes": p["episodes"], "roles": roles({"C": 1})}
+                  for pid, p in self.PEOPLE.items()}
+        movies = fetch.prune_unreachable(people, [film(100, 300, 1, 2), film(106, 8, 3)])
+        self.assertEqual([p["id"] for p in fetch.build_output(people, movies, "2026-12-08")["people"]], [1, 2, 4])
+
+
+class Floors(unittest.TestCase):
+    """A build this small means the source changed shape. Each floor refuses on its own."""
+
+    def reasons(self, regulars=40, guests=460, movies=1000, kept=500, bad=0, no_id=0, adult=0):
+        output = {"people": [{"episodes": 10}] * regulars + [{"episodes": 9}] * guests, "movies": [{}] * movies}
+        drops = collections.Counter({"cast members left out (bad field)": bad, "cast entries with no usable id": no_id,
+                                     "cast members left out (adult flag)": adult})
+        return fetch.shortfalls(output, kept, drops)
+
+    def test_a_sound_build_has_nothing_against_it(self):
+        self.assertEqual(self.reasons(), [])
+
+    def test_fewer_than_40_regulars(self):
+        self.assertEqual(self.reasons(regulars=39, guests=461), ["39 regulars, fewer than 40"])
+
+    def test_fewer_than_500_cast_members(self):
+        self.assertEqual(self.reasons(guests=459), ["499 cast members, fewer than 500"])
+
+    def test_fewer_than_1000_movies(self):
+        self.assertEqual(self.reasons(movies=999), ["999 movies, fewer than 1000"])
+
+    def test_more_than_5_percent_of_cast_records_dropped_for_a_bad_field(self):
+        self.assertEqual(self.reasons(kept=570, bad=30), [])                    # exactly 5% is allowed
+        self.assertEqual(self.reasons(kept=569, bad=31), ["31 of 600 cast records dropped for a bad field, more than 5%"])
+        self.assertEqual(self.reasons(kept=560, bad=20, no_id=20), ["40 of 600 cast records dropped for a bad field, more than 5%"])
+        self.assertEqual(self.reasons(kept=560, adult=40), [])                  # the adult rule is not a bad field
+
+    def test_every_reason_is_named_at_once(self):
+        self.assertEqual(len(self.reasons(regulars=0, guests=0, movies=0, kept=0, bad=930)), 4)
+
+
+def no_key():
+    raise AssertionError("the key was read")
+
+
+def no_call(path, key):
+    raise AssertionError("a call was made: " + path)
+
+
+class WholeRun(unittest.TestCase):
+    """run(): the raw cache in, data/cast.js out. A made-up cache big enough to clear the floors.
+
+    Every cast member is in two movies. The first ten are also in three small ones each (3, 2 and
+    1 million dollars): the page shows two of those under a setting for someone with a hit, never
+    the third, and none for cast members 4 and 8, whose two other movies have unknown box office.
+    """
+
+    PEOPLE, REGULARS, MOVIES, SMALL, SEEDED = 600, 60, 1200, 30, "2026-01-02"
+    SMALL_SHOWN = 16            # two each for the eight of the first ten who have a hit
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.raw = os.path.join(self.tmp.name, "raw")
+        self.out = os.path.join(self.tmp.name, "cast.js")
+        os.mkdir(self.raw)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cache(self, episodes_field="total_episode_count", regulars=None):
+        regulars = self.REGULARS if regulars is None else regulars
+        names = []
+        def put(name, value):
+            fetch.write_raw(self.raw, name, value)
+            names.append(name)
+        cast = [{"id": pid, "name": "Actor %d" % pid, episodes_field: 20 if pid <= regulars else 2,
+                 "roles": [{"character": "Character %d" % pid, "episode_count": 20 if pid <= regulars else 2}]}
+                for pid in range(1, self.PEOPLE + 1)]
+        put("tv4586.json", {"cast": cast})
+        put("tv68799.json", {"cast": []})
+        small = {}                              # movie id -> revenue
+        for pid in range(1, self.PEOPLE + 1):
+            mine = [pid, pid + self.PEOPLE]
+            if pid <= self.SMALL // 3:
+                extra = [self.MOVIES + 3 * (pid - 1) + n for n in (1, 2, 3)]
+                small.update(zip(extra, (3_000_000, 2_000_000, 1_000_000)))
+                mine += extra
+            put("p%d.json" % pid, {"cast": [{"id": mid, "vote_count": 50, "order": 3, "character": "Part"} for mid in mine]})
+        for mid in range(1, self.MOVIES + self.SMALL + 1):
+            revenue = small.get(mid, 0 if mid % 4 == 0 else 30_000_000 + mid * 100_000)
+            put("m%d.json" % mid, {"id": mid, "title": "Movie %d" % mid, "release_date": "2001-05-05", "revenue": revenue})
+        fetch.write_raw(self.raw, fetch.PULLED, {"files": {name: self.SEEDED for name in names}})
+
+    def run_it(self, raw=None, **options):
+        out, err = io.StringIO(), io.StringIO()
+        options.setdefault("key_source", no_key)
+        options.setdefault("call", no_call)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                calls, code = fetch.run(raw or self.raw, self.out, **options), 0
+            except SystemExit as stop:
+                calls, code = None, stop.code
+        return code, calls, out.getvalue() + err.getvalue()
+
+    def written(self):
+        with open(self.out, encoding="ascii") as handle:
+            return json.loads(handle.read()[len("window.GILMORE_CAST = "):-2])
+
+    def test_a_warm_cache_needs_no_key_and_no_call_and_writes_the_file(self):
+        self.cache()
+        code, calls, said = self.run_it()
+        self.assertEqual((code, calls), (0, 0), said)
+        data = self.written()
+        self.assertEqual((len(data["people"]), len(data["movies"]), data["fetched"]),
+                         (600, self.MOVIES + self.SMALL_SHOWN, self.SEEDED))
+        self.assertEqual(sum(1 for p in data["people"] if p["episodes"] >= fetch.REGULAR_MIN_EPISODES), 60)
+        self.assertEqual(sum(1 for m in data["movies"] if m["revenue"] is None), 300)
+        # Only what the page can show is published: the third small movie never, and none for 4 and 8.
+        small = sorted(m["id"] for m in data["movies"] if m["id"] > self.MOVIES)
+        self.assertEqual(small, [self.MOVIES + 3 * (pid - 1) + n for pid in (1, 2, 3, 5, 6, 7, 9, 10) for n in (1, 2)])
+        self.assertIn("left out: movies the page can never show (known box office under the lowest setting): 14", said)
+        first = self.written()
+        self.run_it()
+        self.assertEqual(self.written(), first, "a second run writes the same file")
+
+    def test_a_copied_cache_does_not_look_newer(self):
+        self.cache()
+        copy = os.path.join(self.tmp.name, "copy")
+        shutil.copytree(self.raw, copy)                         # new file times, as a restore or cp -r gives
+        future = 4102444800                                     # 2100-01-01
+        for name in os.listdir(copy):
+            os.utime(os.path.join(copy, name), (future, future))
+        code, _, said = self.run_it(raw=copy)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.written()["fetched"], self.SEEDED)
+
+    def test_a_raw_file_with_no_recorded_date_stops_the_run(self):
+        self.cache()
+        dates = fetch.read_raw(self.raw, fetch.PULLED)["files"]
+        del dates["m7.json"]
+        dates["p9.json"] = "yesterday"
+        fetch.write_raw(self.raw, fetch.PULLED, {"files": dates})
+        code, _, said = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("no pull date on record for 2 raw files; data/cast.js not written. Run with --refresh.", said)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_file_pulled_today_is_dated_today_and_the_oldest_date_still_wins(self):
+        self.cache()
+        os.remove(os.path.join(self.raw, "m7.json"))
+        answer = lambda path, key: ("ok", {"id": 7, "title": "Movie 7", "release_date": "2001-05-05", "revenue": 31_000_000})
+        code, calls, said = self.run_it(key_source=lambda: FAKE_KEY, call=answer, today="2026-03-04")
+        self.assertEqual((code, calls), (0, 1), said)
+        dates = fetch.read_raw(self.raw, fetch.PULLED)["files"]
+        self.assertEqual(dates["m7.json"], "2026-03-04")
+        self.assertEqual(dates["m8.json"], self.SEEDED)
+        self.assertEqual(self.written()["fetched"], self.SEEDED)
+
+    def test_refresh_moves_the_date_only_when_everything_was_pulled_again(self):
+        self.cache()
+        def answer(path, key):
+            kind, number = path.split("/")[1], int(path.split("/")[2])
+            name = {"tv": "tv%d.json", "person": "p%d.json", "movie": "m%d.json"}[kind] % number
+            return ("ok", fetch.read_raw(self.raw, name))
+        code, calls, said = self.run_it(refresh=True, key_source=lambda: FAKE_KEY, call=answer, today="2026-06-01")
+        self.assertEqual((code, calls), (0, 2 + self.PEOPLE + self.MOVIES + self.SMALL), said)
+        self.assertEqual(self.written()["fetched"], "2026-06-01")
+
+    def test_a_renamed_field_in_the_source_writes_nothing_and_says_what_is_short(self):
+        self.cache(episodes_field="episode_total")
+        code, _, said = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("refusing to write data/cast.js: 0 regulars, fewer than 40; 0 cast members, fewer than 500; "
+                      "0 movies, fewer than 1000; 600 of 600 cast records dropped for a bad field, more than 5%", said)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_too_few_regulars_writes_nothing(self):
+        self.cache(regulars=30)
+        code, _, said = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("refusing to write data/cast.js: 30 regulars, fewer than 40", said)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_refusal_leaves_the_published_file_as_it_was(self):
+        self.cache()
+        self.run_it()
+        before = self.written()
+        fetch.write_raw(self.raw, "tv4586.json", {"cast": []})
+        code, _, said = self.run_it()
+        self.assertEqual(code, 1, said)
+        self.assertEqual(self.written(), before)
+
+
 class RawCacheLocation(unittest.TestCase):
     def test_a_path_inside_the_repository_is_refused(self):
         roots = fetch.forbidden_roots()
@@ -423,6 +669,27 @@ class PageAgreesWithTheScript(unittest.TestCase):
 
     def test_series(self):
         self.assertEqual(fetch.TV_IDS, (4586, 68799))
+
+    def test_the_settings_and_the_under_lines_the_pruning_rule_mirrors(self):
+        options = re.findall(r'name="bar" id="bar-\d+" value="(\d+)"', read("index.html"))
+        self.assertEqual(tuple(int(value) for value in options), fetch.SETTINGS_MILLIONS)
+        script = read("app.js")
+        self.assertEqual(int(re.search(r"var UNDER_LINES = (\d+);", script).group(1)), fetch.UNDER_LINES)
+        self.assertEqual(int(re.search(r"var NAMED_MOVIE_ID = (\d+);", script).group(1)), fetch.NAMED_MOVIE_ID)
+
+    def test_the_floors_the_readme_states(self):
+        readme = read("README.md")
+        for floor in (fetch.MIN_REGULARS, fetch.MIN_PEOPLE, fetch.MIN_MOVIES):
+            self.assertIn("{:,}".format(floor), readme)
+
+
+class Sources(unittest.TestCase):
+    def test_code_and_data_are_plain_ascii(self):
+        """An invisible or direction-changing character in a source file is a hazard: escapes only."""
+        for name in ("app.js", "model/fetch.py", "data/cast.js", "tests/test_fetch.py", "tests/logic.test.js",
+                     "tests/page.test.js"):
+            with open(os.path.join(ARTIFACT, name), "rb") as handle:
+                self.assertTrue(handle.read().isascii(), name)
 
 
 if __name__ == "__main__":

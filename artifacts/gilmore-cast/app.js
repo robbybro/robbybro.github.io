@@ -76,9 +76,9 @@
     return now - Date.UTC(date.year, date.month - 1, date.day) > EXPIRES_AFTER_DAYS * 86400000;
   }
 
-  /* Lowercase and without accents, so "zoe" finds "Zoë". */
+  /* Lowercase and without accents, so a search typed without the accent still finds the name. */
   function fold(text) {
-    return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   }
 
   // ------------------------------------------------------------------ model
@@ -87,7 +87,7 @@
     return Number.isSafeInteger(value) && value >= 0;
   }
 
-  /* Returns null when the file is not the shape fetch.py writes. */
+  /* Returns null when the file is not the shape fetch.py writes, or holds no cast member or no movie. */
   function buildModel(data) {
     if (!data || !Array.isArray(data.people) || !Array.isArray(data.movies) || !parseDate(data.fetched)) {
       return null;
@@ -128,6 +128,9 @@
         movie.cast.forEach(function (entry) { entry.person.credits.push({ movie: movie, order: entry.order }); });
       }
     });
+    if (!byId.size || !movies.length) {
+      return null;             // an empty list is a broken pull, not a cast with no movies
+    }
     var people = Array.from(byId.values());
     people.forEach(function (person) {
       person.credits.sort(function (a, b) { return (b.movie.revenue - a.movie.revenue) || (a.movie.id - b.movie.id); });
@@ -248,18 +251,21 @@
 
   function amount(revenue) { return money(revenue, settings); }
 
-  /* "{Character}, {Actor}, {N} episodes, Billed {ordinal}" in two parts: the name that leads, and the rest. */
-  function leadName(person) { return person.character || person.name; }
+  /* A regular is known by the character, a guest by the actor: that name leads, the other follows. */
+  function leadName(person) { return person.regular && person.character ? person.character : person.name; }
 
-  function castRest(entry) {
+  function otherName(person) { return leadName(person) === person.name ? person.character : person.name; }
+
+  /* The muted line under a name in a movie's cast: the other name, the episodes, the billing. */
+  function castDetail(entry) {
     var person = entry.person;
-    return (person.character ? ", " + person.name : "") + ", " + plural(person.episodes, "episode", "episodes") +
-      ", " + billed(entry.order);
+    return [otherName(person), plural(person.episodes, "episode", "episodes"), billed(entry.order)]
+      .filter(function (part) { return part !== ""; }).join(" \u00b7 ");
   }
 
   function underLine(credit) {
-    return "Under " + settingWords(state.setting) + ": " + credit.movie.title + ", " + credit.movie.year + ", " +
-      amount(credit.movie.revenue) + ".";
+    return credit.movie.title + ", " + credit.movie.year + ", earned " + amount(credit.movie.revenue) +
+      ", under " + settingWords(state.setting) + ".";
   }
 
   // ---- rows
@@ -268,12 +274,10 @@
     var person = entry.person;
     var row = el("details", "row");
     var grid = el("span", "summary-grid");   // inside the summary, because older Safari lays out no grid on a summary itself
-    grid.appendChild(el("span", "character", leadName(person)));
-    if (person.character || isGuest) {
-      var second = person.character ? person.name : "";
-      if (isGuest) { second += (second ? ", " : "") + plural(person.episodes, "episode", "episodes"); }
-      grid.appendChild(el("span", "actor", second));
-    }
+    grid.appendChild(el("span", "lead-name", leadName(person)));
+    var second = otherName(person);
+    if (isGuest) { second += (second ? ", " : "") + plural(person.episodes, "episode", "episodes"); }
+    if (second) { grid.appendChild(el("span", "other-name", second)); }
     var tallyBox = el("span", "tally");
     var track = el("span", "track");
     track.setAttribute("aria-hidden", "true");
@@ -284,7 +288,7 @@
     tallyBox.appendChild(el("span", "count", plural(entry.hits.length, "hit", "hits")));
     grid.appendChild(tallyBox);
     var topHit = entry.hits[0].movie;
-    grid.appendChild(el("span", "biggest", topHit.title + ", " + amount(topHit.revenue)));
+    grid.appendChild(el("span", "biggest", "Biggest hit: " + topHit.title + ", " + amount(topHit.revenue)));
     if (entry.named) {
       grid.appendChild(el("span", "under", underLine(entry.named)));
     }
@@ -320,8 +324,11 @@
     var person = entry.person;
     var item = el("li");
     item.tabIndex = -1;
-    item.appendChild(el("span", "character", leadName(person)));
-    if (person.character) { item.appendChild(el("span", "actor", person.name)); }
+    item.appendChild(el("span", "lead-name", leadName(person)));
+    if (otherName(person)) {
+      item.appendChild(document.createTextNode(", "));      // real text, so the line reads and copies as "Gil, Sebastian Bach"
+      item.appendChild(el("span", "other-name", otherName(person)));
+    }
     if (entry.named) { item.appendChild(el("span", "under", underLine(entry.named))); }
     rowsById.set(person.id, item);
     return item;
@@ -342,11 +349,12 @@
       if (linked) {
         var link = el("button", "person-link", leadName(entry.person));
         link.type = "button";
+        link.setAttribute("aria-label", leadName(entry.person) + ", go to their hits");
         link.addEventListener("click", function () { goToPerson(entry.person.id); });
         item.appendChild(link);
-        item.appendChild(document.createTextNode(castRest(entry)));
+        item.appendChild(el("span", "cast-detail", castDetail(entry)));
       } else {
-        item.textContent = leadName(entry.person) + castRest(entry);
+        item.textContent = leadName(entry.person) + " \u00b7 " + castDetail(entry);
       }
       list.appendChild(item);
     });
@@ -380,7 +388,7 @@
     $("regulars-total").textContent = number(model.regulars.length);
     fill($("regular-rows"), withHits.map(function (entry) { return personRow(entry, scaleMax, false); }));
     show($("zero"), without.length > 0);
-    $("zero-sentence").textContent = "No movies earned " + words + " or more worldwide.";
+    $("zero-sentence").textContent = "No regular has a movie that earned " + words + " or more worldwide.";
     $("zero-count").textContent = plural(0, "hit", "hits");
     fill($("zero-list"), without.map(zeroItem));
     $("zero-lower").textContent = lowerText;
@@ -391,6 +399,8 @@
     var shared = sharedMovies(model, minRevenue, state.guests);
     var sharedFound = shared.filter(function (item) { return item.cast.some(found); });
     var sharedShown = state.allMovies ? sharedFound : sharedFound.slice(0, MOVIE_ROWS);
+    $("shared-lead").textContent = "Movies with two or more " + (state.guests ? "regulars or guests" : "regulars") +
+      ", at " + words + " or more worldwide.";
     $("include-guests").setAttribute("aria-pressed", state.guests ? "true" : "false");
     fill($("shared-list"), sharedShown.map(function (item) { return movieBlock(item.movie, item.cast, true); }));
     show($("shared-none"), shared.length === 0);
@@ -404,6 +414,7 @@
       "Show all " + plural(sharedFound.length, "movie", "movies");
 
     // Guests: only those with a hit, most hits first.
+    $("guests-total").textContent = number(guests.length);
     var guestsFound = guests.filter(found);
     var guestsShown = state.allGuests ? guestsFound : guestsFound.slice(0, GUEST_ROWS);
     fill($("guest-rows"), guestsShown.map(function (entry) { return personRow(entry, scaleMax, true); }));
@@ -416,10 +427,11 @@
     $("guests-more").textContent = state.allGuests ? "Show fewer guests" :
       "Show all " + plural(guestsFound.length, "guest", "guests");
 
-    // Where the search found things, so a match in a list above the field is not missed.
-    $("find-status").textContent = query === "" ? "" :
-      "Regulars " + number(withHits.length + without.length) + " · Movies they share " + number(sharedFound.length) +
-      " · Guests " + number(guestsFound.length);
+    // Where the search found things: three links, one to each list.
+    show($("find-status"), query !== "");
+    $("find-regulars").textContent = plural(withHits.length + without.length, "regular", "regulars");
+    $("find-shared").textContent = plural(sharedFound.length, "shared movie", "shared movies");
+    $("find-guests").textContent = plural(guestsFound.length, "guest", "guests");
 
     writeUrl(window.location.hash);
   }
@@ -436,7 +448,14 @@
     var params = [];
     if (state.setting !== defaultSetting) { params.push("bar=" + state.setting); }
     if (state.guests) { params.push("guests=1"); }
-    window.history.replaceState(null, "", window.location.pathname + (params.length ? "?" + params.join("&") : "") + hash);
+    var here = window.location;
+    var address = here.pathname + (params.length ? "?" + params.join("&") : "") + hash;
+    if (address === here.pathname + here.search + here.hash) { return; }
+    try {
+      window.history.replaceState(null, "", address);
+    } catch (error) {
+      // Browsers limit how often the address may change. It is a convenience; the page is already right.
+    }
   }
 
   function readUrl() {

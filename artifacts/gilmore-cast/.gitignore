@@ -8,5 +8,6 @@ p[0-9]*.json
 m[0-9]*.json
 all.json
 gone.json
+pulled.json
 .env*
 __pycache__/

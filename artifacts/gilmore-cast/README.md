@@ -12,18 +12,24 @@ Public page: `https://robbybro.com/artifacts/gilmore-cast/`. One pull from The M
 
 ## Run
 
-All from the repository root. Run by hand only.
+All from the repository root. Run by hand only. A pull needs the network (`api.themoviedb.org`) and Keychain access, so run it in a session at the Mac mini with the command sandbox off; rebuilding from a warm cache needs neither.
 
 | Step | Command |
 |---|---|
 | Rebuild the data from the raw cache (looks up only what is missing) | `python3 artifacts/gilmore-cast/model/fetch.py` |
-| Pull everything again (about 5,500 calls, a few minutes) | `python3 artifacts/gilmore-cast/model/fetch.py --refresh` |
+| Pull everything again: a full `--refresh` is about 5,500 calls and takes a few minutes | `python3 artifacts/gilmore-cast/model/fetch.py --refresh` |
 | Test the script | `python3 -m unittest discover -s artifacts/gilmore-cast/tests` |
 | Test the page logic | `node --test artifacts/gilmore-cast/tests/logic.test.js` |
 | Test the page in a browser | `PLAYWRIGHT_PATH=<folder holding the playwright module> node --test artifacts/gilmore-cast/tests/page.test.js` |
 | Refresh the artifacts index | `python3 artifacts/build.py` |
 
-The script prints what it left out and why (counts only) and ends with one line: cast members, movies, pull date, API calls made. If any call fails it writes nothing and says to run it again; what it already fetched stays cached.
+The script prints what it left out and why (counts only) and ends with one line: cast members, movies, pull date, API calls made. It writes nothing, and exits with an error that says why, in each of these cases:
+
+| Case | What it says |
+|---|---|
+| A call failed | "N calls failed; data/cast.js not written. Run again to pick up the rest." What it already fetched stays cached. |
+| The result is too small to be a real pull: fewer than 40 regulars, fewer than 500 cast members, fewer than 1,000 movies, or more than 5% of the series cast records dropped for a bad field | "refusing to write data/cast.js: …" with each shortfall named. This is what a renamed field at the source looks like. |
+| A raw file has no pull date on record | "no pull date on record for N raw files; data/cast.js not written. Run with --refresh." |
 
 ## Data rules
 
@@ -33,11 +39,13 @@ The script prints what it left out and why (counts only) and ends with one line:
 | Regular | 10 or more episodes across both series; a guest has fewer |
 | Credits counted | Movie acting credits (`cast`), voice and uncredited included |
 | Credits left out | Character is exactly "Self", "Himself" or "Herself", or contains "archive footage"; anything flagged adult |
+| Series roles left out | A role whose character contains "archive" (for example "(archive sound)"), together with its episodes. Every other character string, "(uncredited)" included, is kept as the source gives it |
 | Movies looked up | 20 or more TMDB votes |
 | Box office | TMDB `revenue`; 0 is written as `null` and shown as Unknown, never as $0 and never as a hit |
 | Billing | TMDB `order`, 0-based in the file, shown plus one; with two parts in one movie the earlier billing is kept |
 | Published fields | Person: id, name, episodes, characters. Movie: id, title, year, revenue, cast as `[person id, order]`. Top level: `source`, `fetched`, `tv_ids`. Nothing else. |
-| `fetched` | The local date of the oldest raw file the output was built from |
+| Published records | Only what the page can show at some setting: a movie with unknown box office (the list at the foot of the page), a movie that earned $25 million or more, or a smaller movie that is one of the two just under a setting for a cast member with a hit there. A guest in none of those is not listed. `tests/logic.test.js` checks this with the page's own code. |
+| `fetched` | The oldest pull date among the raw files the output was built from. The date of each raw file is recorded in `pulled.json` in the raw cache when the file is pulled; file times are never read, so a copied or restored cache cannot look newer. |
 
 ## Key and raw data
 
@@ -58,10 +66,10 @@ TMDB's terms bar caching its data for longer than six months, and `data/cast.js`
 | Date | What |
 |---|---|
 | 2026-12-08 | First pull (`fetched` in `data/cast.js`) |
-| 2027-05-07 | Working deadline. Google Calendar event "gilmore-cast: refresh or delete TMDB data" (created by the review lead, not by the build). Either run `fetch.py --refresh` and commit `data/cast.js`, or delete this folder and rerun `artifacts/build.py`. |
+| 2027-05-07 | Working deadline. Google Calendar event "gilmore-cast: refresh or delete TMDB data" (created by the review lead, not by the build). Either run `fetch.py --refresh` and commit `data/cast.js`, or delete this folder and rerun `artifacts/build.py`. If the data is not refreshed, also delete the raw cache `~/.cache/gilmore-cast/raw/` and the research summaries `~/git/ideas/gilmore-cast/research-data/*.out.txt`: they are the same TMDB data under the same limit. |
 | 2027-06-08 | Hard deadline under the terms |
 
-The page stops showing the data on its own 180 days after `fetched` ("This data has expired and is no longer shown."). That does not remove the file; the two rows above do.
+The page stops showing the data on its own 180 days after `fetched` and says it needs a refresh. That does not remove the file; the two rows above do.
 
 ## Corrections and takedown
 
