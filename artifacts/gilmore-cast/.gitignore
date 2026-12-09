@@ -1,0 +1,12 @@
+# Raw API dumps never belong in this repository: commits here publish within minutes.
+# fetch.py keeps them in ~/.cache/gilmore-cast/raw/ and refuses a path inside the repo; this is the backstop.
+raw/
+.cache/
+*.raw.json
+tv[0-9]*.json
+p[0-9]*.json
+m[0-9]*.json
+all.json
+gone.json
+.env*
+__pycache__/
