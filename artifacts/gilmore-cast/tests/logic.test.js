@@ -102,8 +102,15 @@ test("data older than 180 days is expired; an unreadable date is expired", () =>
   assert.equal(app.isExpired(undefined, pulled), true);
 });
 
-test("search text ignores case and accents", () => {
+test("search text ignores case and accents, and four letters that carry their mark inside", () => {
   assert.equal(app.fold("Zo\u00eb KIRK"), "zoe kirk");
+  assert.equal(app.fold("S\u00f8ren \u0110or\u0111e \u0141\u00f3d\u017a Stra\u00dfe"), "soren dorde lodz strasse");
+  // The one name in the data that needs it.
+  const soren = [...model.byId.values()].filter((p) => /S\u00f8ren/.test(p.name));
+  if (FIRST_PULL) {
+    assert.equal(soren.length, 1);
+    assert.equal(app.matches(soren[0], app.fold("soren")), true);
+  }
 });
 
 test("a file of the wrong shape gives no model; bad records are skipped", () => {
@@ -389,13 +396,40 @@ test("the hard ceilings: 2,000 bodies, 10,000 lines, 150 labels", () => {
   assert.equal(app.withinCaps(widest.people.length + widest.movies.length + widest.hollow.length, widest.lines), true);
 });
 
-test("the shared-only switch keeps movies with two or more of the drawn cast, and only their cast members", () => {
+test("the shared-only switch is judged on the cast members actually drawn: every movie has two or more of them, at every choice and every group count", () => {
   const set = drawing({ sharedOnly: true });
   assert.ok(set.movies.length > 0);
-  assert.ok(set.movies.every((m) => m.cast.length >= 2));
-  assert.equal(set.shared, set.movies.length);
-  assert.ok(set.people.every((item) => item.shown.length > 0));
   assert.equal(set.movies.length, drawing().shared);
+  // Where the cap of 40 applies: the case the switch got wrong when it counted cast members who were not drawn.
+  for (const setting of EVERY_SETTING) {
+    let before = null;
+    for (const batches of [1, 2, 3, 99]) {
+      const shared = drawing(Object.assign({ sharedOnly: true, batches }, setting));
+      assert.ok(shared.movies.every((m) => m.cast.length >= 2), "a movie with one drawn cast member at " + JSON.stringify(setting) + " x" + batches);
+      assert.ok(shared.people.every((item) => item.shown.length > 0), "a cast member with no movie");
+      assert.equal(shared.shared, shared.movies.length);
+      assert.ok(shared.people.length <= 40 * batches);
+      const drawnIds = new Set(shared.people.map((item) => item.person.id));
+      assert.ok(shared.movies.every((m) => m.cast.every((entry) => drawnIds.has(entry.person.id))));
+      assert.deepEqual(shared.groups.flat().map((item) => item.person.id).sort(), [...drawnIds].sort());
+      assert.ok(shared.groups.every((members) => members.length > 0));
+      // Adding a group never takes away, regroups or re-homes what was already drawn.
+      if (before) {
+        const groupNow = new Map(shared.groups.flatMap((members, at) => members.map((item) => [item.person.id, at])));
+        before.groups.forEach((members, at) => members.forEach((item) => assert.equal(groupNow.get(item.person.id), at)));
+        const movieNow = new Map(shared.movies.map((m) => [m.movie.id, m.batch]));
+        before.movies.forEach((m) => assert.equal(movieNow.get(m.movie.id), m.batch));
+      }
+      before = shared;
+    }
+  }
+  const capped = drawing({ sharedOnly: true, minRevenue: million(25), minEpisodes: 1 });
+  assert.ok(capped.total > 40 && capped.movies.length > 20, "the cap is in play here");
+  // And the layout of the first group does not move when the second is added, with the switch on.
+  const one = app.layoutScene(capped, DESK_STAGE, model.maxRevenue);
+  const two = app.layoutScene(drawing({ sharedOnly: true, minRevenue: million(25), minEpisodes: 1, batches: 2 }), DESK_STAGE, model.maxRevenue);
+  const later = new Map(two.bodies.map((b) => [b.key, b]));
+  for (const body of one.bodies) { assert.deepEqual([later.get(body.key).x, later.get(body.key).y, later.get(body.key).z], [body.x, body.y, body.z], body.key); }
 });
 
 test("search in the drawing: a matching cast member stays with every movie; a matching movie stays with its cast", () => {
@@ -499,28 +533,84 @@ test("at the default, no body starts out hidden behind another, and no cast memb
   }
 });
 
+/* What the stage hands the label placer at a view: every body on screen, and the cube's outline there. */
+function onScreen(layout, stage, view) {
+  const cube = app.cubeOutline(app.CUBE / 2 * view.zoom, view.azimuth, view.tilt);
+  const flat = layout.bodies.map((b) => {
+    const at = app.project(view, b);
+    const r = b.kind === "p" ? 0 : b.r * view.zoom;
+    return { x: at.x, y: at.y, rx: b.kind === "p" ? cube.rx : r, ry: b.kind === "p" ? cube.ry : r, kind: b.kind,
+      shown: at.x >= 0 && at.y >= 0 && at.x <= stage.width && at.y <= stage.height };
+  });
+  return { cube, flat };
+}
+/* Labels in the stage's order (names by hits, then titles by box office), placed; with the rules checked:
+ * each within 4 px of its own body's outline and not on it, on no cube, on no other label, and a title on no other movie. */
+function placeAndCheck(layout, stage, view, where) {
+  const { cube, flat } = onScreen(layout, stage, view);
+  const hits = new Map(drawing().people.map((item, at) => [item.person.id, at]));
+  const names = layout.bodies.map((b, at) => ({ b, at })).filter((x) => x.b.kind === "p" && flat[x.at].shown)
+    .sort((a, c) => hits.get(a.b.id) - hits.get(c.b.id))
+    .map(({ b, at }) => Object.assign({ self: at, x: flat[at].x, y: flat[at].y, rx: cube.rx, ry: cube.ry, first: true, prefer: b.nameAt }, nameBoxFor(stage)(b.id)));
+  const titles = layout.bodies.map((b, at) => ({ b, at })).filter((x) => x.b.kind === "m" && flat[x.at].shown)
+    .map(({ b, at }) => ({ self: at, x: flat[at].x, y: flat[at].y, rx: flat[at].rx, ry: flat[at].ry, w: Math.ceil(model.movieById.get(b.id).title.length * 7) + 2, h: 18 }));
+  const all = names.concat(titles);
+  const places = app.placeLabels(all, flat, stage, app.MAX_LABELS, cube);
+  const boxes = [];
+  places.forEach((place, i) => {
+    if (!place) { return; }
+    const item = all[i], own = flat[item.self];
+    const corners = app.boxCorners(place.left - own.x, place.top - own.y, item.w, item.h);
+    const gap = own.kind === "p" ? app.convexGap(corners, cube.points)
+      : Math.hypot(Math.max(place.left - own.x, 0, own.x - place.left - item.w), Math.max(place.top - own.y, 0, own.y - place.top - item.h)) - own.rx;
+    assert.ok(gap > 0.5 && gap <= 4, where + ": label " + i + " is " + gap.toFixed(2) + " px from its body");
+    flat.forEach((other, at) => {
+      if (at === item.self || !other.shown) { return; }
+      if (other.kind === "p") {
+        assert.ok(app.convexGap(app.boxCorners(place.left - other.x, place.top - other.y, item.w, item.h), cube.points) > 0, where + ": label " + i + " lies over a cube");
+      } else if (!item.first) {
+        const d = Math.hypot(Math.max(place.left - other.x, 0, other.x - place.left - item.w), Math.max(place.top - other.y, 0, other.y - place.top - item.h));
+        assert.ok(d >= other.rx - 1e-9, where + ": title " + i + " lies over another movie");
+      }
+    });
+    boxes.forEach((box) => assert.ok(place.left + item.w <= box.l || box.r <= place.left || place.top + item.h <= box.t || box.b <= place.top, where + ": labels overlap"));
+    boxes.push({ l: place.left, t: place.top, r: place.left + item.w, b: place.top + item.h });
+  });
+  return { names: places.slice(0, names.length).filter(Boolean).length, cubes: names.length, places, all };
+}
+
 test("every cast member's name has its place: touching its cube, on no other cube and no other name, at both stage sizes", () => {
   for (const stage of [PHONE_STAGE, DESK_STAGE]) {
     const layout = namedLayout(stage);
     const view = app.resetView(layout, stage);
-    const edge = app.cubeExtent(app.CUBE / 2 * view.zoom, view.azimuth, view.tilt);
-    const flat = layout.bodies.map((b) => {
-      const at = app.project(view, b);
-      return b.kind === "p" ? { x: at.x, y: at.y, rx: edge.rx, ry: edge.ry, kind: "p", shown: true }
-        : { x: at.x, y: at.y, rx: b.r * view.zoom, ry: b.r * view.zoom, kind: "m", shown: true };
-    });
-    const hits = new Map(drawing().people.map((item, at) => [item.person.id, at]));
-    const names = layout.bodies.map((b, at) => ({ b, at })).filter((x) => x.b.kind === "p")
-      .sort((a, c) => hits.get(a.b.id) - hits.get(c.b.id))
-      .map(({ b, at }) => Object.assign({ self: at, x: flat[at].x, y: flat[at].y, rx: edge.rx, ry: edge.ry, first: true, prefer: b.nameAt }, nameBoxFor(stage)(b.id)));
-    const places = app.placeLabels(names, flat, stage, app.MAX_LABELS);
-    assert.equal(places.filter(Boolean).length, 26, "26 of 26 named at " + stage.width + " px");
-    places.forEach((place, i) => {
-      const want = app.flushPlaces(names[i].x, names[i].y, edge.rx, edge.ry, names[i].w, names[i].h)[names[i].prefer];
+    const placed = placeAndCheck(layout, stage, view, stage.width + " px at the starting view");
+    assert.deepEqual([placed.names, placed.cubes], [26, 26], "26 of 26 named at " + stage.width + " px");
+    const cube = app.cubeOutline(app.CUBE / 2 * view.zoom, view.azimuth, view.tilt);
+    placed.places.slice(0, 26).forEach((place, i) => {
+      const item = placed.all[i];
+      const want = app.flushPlaces(item.x, item.y, cube, item.w, item.h)[item.prefer];
       assert.ok(Math.abs(place.left - want.left) <= 0.5 && Math.abs(place.top - want.top) <= 0.5, "the name sits where the layout kept room for it");
     });
   }
   assert.equal(app.LABEL_GAP, 2);
+});
+
+test("labels keep their rules when the view is turned, tilted and zoomed: a cube is its six-sided outline, not a box or an ellipse", () => {
+  const degrees = Math.PI / 180;
+  let views = 0;
+  for (const stage of [PHONE_STAGE, DESK_STAGE]) {
+    const layout = namedLayout(stage);
+    for (const turn of [-90, -35, 0, 15, 35, 60, 180]) {
+      for (const tilt of [-80, -40, 20, 70, 80]) {
+        for (const zoom of [1, 3.375]) {
+          const view = { azimuth: turn * degrees, tilt: tilt * degrees, zoom: layout.fit * zoom, center: layout.center, width: stage.width, height: stage.height };
+          placeAndCheck(layout, stage, view, `${stage.width} px, turn ${turn}, tilt ${tilt}, zoom ${zoom}`);
+          views += 1;
+        }
+      }
+    }
+  }
+  assert.equal(views, 140);
 });
 
 test("a later group goes outside, and what was drawn does not move", () => {
@@ -576,7 +666,7 @@ test("the 2026-12-08 pull: the drawing at the default", { skip: !FIRST_PULL }, (
   assert.equal(model.movieById.get(set.movies[0].movie.id).title, "Avengers: Endgame");
 });
 
-test("labels: wrapped by words, never cut; each touches its own body, on no other label and no cube", () => {
+test("labels: wrapped by words, never cut; each touches its own body, on no other label and no cube; a title on no other movie", () => {
   const measure = (text) => text.length * 7;
   assert.deepEqual(app.labelBox("Mitchum Huntzberger", measure, 140, 18), { lines: ["Mitchum Huntzberger"], w: 135, h: 18 });
   assert.deepEqual(app.labelBox("Mitchum Huntzberger", measure, 132, 18), { lines: ["Mitchum", "Huntzberger"], w: 79, h: 36 });
@@ -585,71 +675,94 @@ test("labels: wrapped by words, never cut; each touches its own body, on no othe
   assert.deepEqual(app.labelBox("Supercalifragilisticexpialidocious", measure, 50, 18).lines, ["Supercalifragilisticexpialidocious"]);
 
   const bounds = { width: 300, height: 200 };
+  const outline = app.cubeOutline(10, 0, 20 * Math.PI / 180);
   const movie = (x, y, r) => ({ x, y, rx: r, ry: r, kind: "m", shown: true });
-  const cube = (x, y) => ({ x, y, rx: 14, ry: 14, kind: "p", shown: true });
+  const cube = (x, y) => ({ x, y, rx: outline.rx, ry: outline.ry, kind: "p", shown: true });
   const label = (bodies, self, extra) => Object.assign({ self, x: bodies[self].x, y: bodies[self].y, rx: bodies[self].rx, ry: bodies[self].ry, w: 70, h: 18 }, extra);
-  const rect = (place) => ({ l: place.left, t: place.top, r: place.left + 70, b: place.top + 18 });
+  const place = (candidates, bodies, limit = 150) => app.placeLabels(candidates, bodies, bounds, limit, outline);
+  const rect = (at) => ({ l: at.left, t: at.top, r: at.left + 70, b: at.top + 18 });
   const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
-  // How far a label's box is from a body's outline (negative: over it).
   const gap = (box, body) => Math.hypot(Math.max(box.l - body.x, 0, body.x - box.r), Math.max(box.t - body.y, 0, body.y - box.b)) - body.rx;
 
-  // The eight places, in order, each 2 px from the body's outline.
-  const eight = app.flushPlaces(100, 100, 10, 10, 70, 18);
+  // The eight places around a movie, in order, each 2 px from its outline.
+  const eight = app.flushPlaces(100, 100, { rx: 10, ry: 10 }, 70, 18);
   assert.deepEqual(eight.map((p) => p.side), ["after", "before", "below", "above", "after", "before", "after", "before"]);
-  for (const place of eight) { assert.ok(Math.abs(gap(rect(place), movie(100, 100, 10)) - 2) < 0.01, "flush: " + JSON.stringify(place)); }
+  for (const at of eight) { assert.ok(Math.abs(gap(rect(at), movie(100, 100, 10)) - 2) < 0.01, "flush: " + JSON.stringify(at)); }
+  // And around a cube: each 2 px from the six-sided outline, at any view.
+  for (const [turn, tilt] of [[0, 20], [0.6, 20], [0, 70], [1.57, -40]]) {
+    const shape = app.cubeOutline(10, turn, tilt * Math.PI / 180);
+    assert.ok(shape.points.length >= 4 && shape.points.length <= 6);
+    for (const at of app.flushPlaces(0, 0, shape, 70, 18)) {
+      const d = app.convexGap(app.boxCorners(at.left, at.top, 70, 18), shape.points);
+      assert.ok(Math.abs(d - 2) < 0.01, `flush to a cube at turn ${turn}, tilt ${tilt}: ${d}`);
+    }
+  }
 
   // Alone: the first place, after the body.
   const alone = [movie(100, 100, 10)];
-  assert.deepEqual(app.placeLabels([label(alone, 0)], alone, bounds, 150), [{ left: 112, top: 91, side: "after", folded: false }]);
+  assert.deepEqual(place([label(alone, 0)], alone), [{ left: 112, top: 91, side: "after", folded: false }]);
   // At the stage's right edge it goes before the body; it is never cut.
   const atEdge = [movie(280, 100, 10)];
-  assert.equal(app.placeLabels([label(atEdge, 0)], atEdge, bounds, 150)[0].side, "before");
+  assert.equal(place([label(atEdge, 0)], atEdge)[0].side, "before");
   // A stage too small for it: not drawn, never squeezed.
-  assert.deepEqual(app.placeLabels([{ self: 0, x: 20, y: 20, rx: 10, ry: 10, w: 70, h: 18 }], [movie(20, 20, 10)], { width: 60, height: 40 }, 150), [null]);
+  assert.deepEqual(app.placeLabels([{ self: 0, x: 20, y: 20, rx: 10, ry: 10, w: 70, h: 18 }], [movie(20, 20, 10)], { width: 60, height: 40 }, 150, outline), [null]);
 
   // Two bodies whose labels want the same place: the second takes its next one; they never touch.
   const pair = [movie(100, 60, 4), movie(130, 60, 4)];
-  const both = app.placeLabels([label(pair, 0), label(pair, 1)], pair, bounds, 150);
+  const both = place([label(pair, 0), label(pair, 1)], pair);
   assert.ok(both[0] && both[1] && apart(rect(both[0]), rect(both[1])));
   assert.ok(Math.abs(gap(rect(both[1]), pair[1]) - 2) < 0.6, "and it still touches its own body");
+  assert.ok(gap(rect(both[1]), pair[0]) >= 0 && gap(rect(both[0]), pair[1]) >= 0, "neither title lies over the other's movie");
 
-  // A cube in the way is never covered; a movie in the way may be, but a place over no movie is preferred.
+  // A cube in the way is never covered, by a title or a name.
   const byCube = [movie(100, 100, 6), cube(140, 100)];
-  const offCube = app.placeLabels([label(byCube, 0)], byCube, bounds, 150)[0];
+  const offCube = place([label(byCube, 0)], byCube)[0];
   assert.equal(offCube.side, "before");
-  assert.ok(gap(rect(offCube), byCube[1]) >= 0);
+  assert.ok(app.convexGap(app.boxCorners(offCube.left - 140, offCube.top - 100, 70, 18), outline.points) > 0);
+  // A movie in the way: a title never lies over it; a cast member's name may.
   const byMovie = [movie(100, 100, 6), movie(140, 100, 12)];
-  assert.equal(app.placeLabels([label(byMovie, 0)], byMovie, bounds, 150)[0].side, "before", "a place over no movie comes first");
-  assert.equal(app.placeLabels([label(byMovie, 0, { first: true })], byMovie, bounds, 150)[0].side, "after", "a name takes the first good place, over a movie or not");
+  assert.equal(place([label(byMovie, 0)], byMovie)[0].side, "before", "a title goes where no other movie is");
+  assert.equal(place([label(byMovie, 0, { first: true })], byMovie)[0].side, "after", "a name takes the first good place, over a movie or not");
   const ringed = [movie(150, 100, 6)];
   for (let k = 0; k < 16; k++) { ringed.push(movie(150 + 60 * Math.cos(k * Math.PI / 8), 100 + 40 * Math.sin(k * Math.PI / 8), 14)); }
-  const over = app.placeLabels([label(ringed, 0)], ringed, bounds, 150)[0];
-  assert.notEqual(over, null, "ringed by movies, it lies over one rather than vanish");
-  assert.ok(Math.abs(gap(rect(over), ringed[0]) - 2) < 0.6);
-  // Ringed by cubes there is no good place.
+  assert.deepEqual(place([label(ringed, 0)], ringed), [null], "ringed by movies, a title is left out");
+  assert.notEqual(place([label(ringed, 0, { first: true })], ringed)[0], null, "a name is not");
+  // Ringed by cubes there is no good place for either.
   const boxedIn = [movie(150, 100, 6)];
   for (let k = 0; k < 16; k++) { boxedIn.push(cube(150 + 50 * Math.cos(k * Math.PI / 8), 100 + 34 * Math.sin(k * Math.PI / 8))); }
-  assert.deepEqual(app.placeLabels([label(boxedIn, 0)], boxedIn, bounds, 150), [null]);
+  assert.deepEqual(place([label(boxedIn, 0, { first: true })], boxedIn), [null]);
+  // A label that clears a cube's corner where its box would not: the outline is what counts.
+  const corner = [movie(100, 100, 4), cube(100 + 6 + 70 + outline.rx - 3, 100 - 9 - outline.ry + 3)];
+  assert.equal(place([label(corner, 0)], corner)[0].side, "after", "its box overlaps the cube's box by 3 px at a corner the cube does not fill");
 
   // With no room on one line, the same label folded onto two lines is tried in the same places.
-  const tight = [movie(150, 100, 6), cube(100, 100), cube(200, 100), cube(150, 60), cube(150, 140), cube(110, 70), cube(190, 70), cube(110, 130), cube(190, 130)];
-  assert.deepEqual(app.placeLabels([label(tight, 0)], tight, bounds, 150), [null]);
-  const folded = app.placeLabels([label(tight, 0, { w: 70, folded: { w: 24, h: 36 } })], tight, bounds, 150)[0];
+  const tight = [movie(150, 100, 6), cube(100, 100), cube(200, 100), cube(150, 60), cube(150, 140)];
+  assert.deepEqual(place([label(tight, 0)], tight), [null]);
+  const folded = place([label(tight, 0, { w: 70, folded: { w: 24, h: 36 } })], tight)[0];
   assert.equal(folded && folded.folded, true);
 
-  // The place the layout kept for a name is tried first; the ceiling on labels holds.
-  assert.equal(app.placeLabels([label(alone, 0, { prefer: 2 })], alone, bounds, 150)[0].side, "below");
+  // The place kept for a name, or the side a title faces, is tried first; the ceiling on labels holds.
+  assert.equal(place([label(alone, 0, { prefer: 2 })], alone)[0].side, "below");
+  assert.deepEqual([[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]].map(([x, y]) => app.placeFacing(x, y)), [0, 4, 2, 5, 1, 7, 3, 6]);
   const many = [movie(40, 40, 5), movie(40, 100, 5), movie(40, 160, 5)];
-  assert.equal(app.placeLabels(many.map((b, i) => label(many, i)), many, bounds, 2).filter(Boolean).length, 2);
+  assert.equal(place(many.map((b, i) => label(many, i)), many, 2).filter(Boolean).length, 2);
 });
 
-test("a cube's outline on screen: wider than its side when a corner faces the reader, and it changes with the view", () => {
-  const start = app.cubeExtent(10, 0, 20 * Math.PI / 180);
+test("a cube's outline on screen: six corners, wider than its side when a corner faces the reader, and it changes with the view", () => {
+  const start = app.cubeOutline(10, 0, 20 * Math.PI / 180);
+  assert.equal(start.points.length, 6);
   assert.ok(Math.abs(start.rx - 10 * (Math.cos(35 * Math.PI / 180) + Math.sin(35 * Math.PI / 180))) < 1e-9);
   assert.ok(start.ry > 10 && start.ry < 17.4);
-  const above = app.cubeExtent(10, 0, 80 * Math.PI / 180);
-  assert.ok(above.ry > start.ry - 5 && above.rx === start.rx);
-  assert.deepEqual(app.cubeExtent(10, 0, 0).ry, 10);
+  assert.ok(start.points.every((p) => Math.abs(p.x) <= start.rx + 1e-9 && Math.abs(p.y) <= start.ry + 1e-9));
+  // The shape does not fill its box: the box's corners lie outside it.
+  assert.ok(app.convexGap([{ x: start.rx - 0.5, y: start.ry - 0.5 }, { x: start.rx, y: start.ry - 0.5 }, { x: start.rx, y: start.ry }, { x: start.rx - 0.5, y: start.ry }], start.points) > 0);
+  assert.equal(app.cubeOutline(10, 0, 0).points.length, 4, "seen level and square on, a cube shows four corners");
+  assert.ok(Math.abs(app.cubeOutline(10, 0, 0).ry - 10) < 1e-9);
+  assert.notDeepEqual(app.cubeOutline(10, 0.6, 20 * Math.PI / 180).points, start.points);
+  // Two boxes: apart, touching and overlapping.
+  assert.equal(app.convexGap(app.boxCorners(0, 0, 10, 10), app.boxCorners(13, 0, 10, 10)), 3);
+  assert.equal(app.convexGap(app.boxCorners(0, 0, 10, 10), app.boxCorners(13, 14, 10, 10)), 5);
+  assert.equal(app.convexGap(app.boxCorners(0, 0, 10, 10), app.boxCorners(5, 5, 10, 10)), 0);
 });
 
 test("a tap picks the nearest body within 22 px, or inside a big disc; ties go to the cast member, then the larger movie", () => {
@@ -663,6 +776,45 @@ test("a tap picks the nearest body within 22 px, or inside a big disc; ties go t
   assert.equal(app.pickBody([{ x: 100, y: 100, r: 3, kind: "m" }, { x: 140, y: 100, r: 9, kind: "m" }], 120, 100), 1, "tie: the larger movie");
   assert.equal(app.pickBody(bodies, 350, 100), 2, "inside a large disc, past 22 px from its center");
   assert.equal(app.pickBody(bodies, 10, 10), -1);
+  // Every body a tap could mean, nearest first: a second tap on the same spot takes the next.
+  const close = [{ x: 100, y: 100, r: 3, kind: "m" }, { x: 110, y: 100, r: 15, kind: "p" }, { x: 96, y: 108, r: 5, kind: "m" }, { x: 200, y: 100, r: 5, kind: "m" }];
+  assert.deepEqual(app.pickBodies(close, 101, 100), [0, 1, 2]);
+  assert.deepEqual(app.pickBodies(close, 300, 300), []);
+});
+
+test("a new group is laid out without redoing the earlier ones, and gives the same picture as laying it all out afresh", () => {
+  const setting = { minRevenue: million(25), minEpisodes: 1 };
+  let grown = null;
+  for (let batches = 1; batches <= 13; batches++) {
+    const set = drawing(Object.assign({ batches }, setting));
+    grown = app.layoutScene(set, PHONE_STAGE, model.maxRevenue, nameBoxFor(PHONE_STAGE), grown);
+    if (batches === 1 || batches === 4 || batches === 13) {
+      assert.deepEqual(grown, app.layoutScene(set, PHONE_STAGE, model.maxRevenue, nameBoxFor(PHONE_STAGE)), batches + " groups");
+    }
+  }
+  assert.equal(grown.bodies.length, 1619);
+  // A different stage, or different choices, starts afresh instead of growing the wrong picture.
+  const other = drawing({ minRevenue: million(50), minEpisodes: 1, batches: 2 });
+  assert.deepEqual(app.layoutScene(other, PHONE_STAGE, model.maxRevenue, nameBoxFor(PHONE_STAGE), grown), app.layoutScene(other, PHONE_STAGE, model.maxRevenue, nameBoxFor(PHONE_STAGE)));
+  const all = drawing(Object.assign({ batches: 13 }, setting));
+  assert.deepEqual(app.layoutScene(all, DESK_STAGE, model.maxRevenue, nameBoxFor(DESK_STAGE), grown), app.layoutScene(all, DESK_STAGE, model.maxRevenue, nameBoxFor(DESK_STAGE)));
+});
+
+test("laying out every group at the widest choice stays fast: thirteen groups from scratch in under 300 ms, one added group in under 60 ms", { skip: !FIRST_PULL }, () => {
+  const setting = { minRevenue: million(25), minEpisodes: 1 };
+  const all = drawing(Object.assign({ batches: 13 }, setting));
+  const nameBox = nameBoxFor(PHONE_STAGE);
+  app.layoutScene(all, PHONE_STAGE, model.maxRevenue, nameBox);       // once to warm up
+  const started = process.hrtime.bigint();
+  const whole = app.layoutScene(all, PHONE_STAGE, model.maxRevenue, nameBox);
+  const fromScratch = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(fromScratch < 300, "thirteen groups took " + fromScratch.toFixed(0) + " ms");
+  assert.equal(whole.bodies.length, 1619);
+  const twelve = app.layoutScene(drawing(Object.assign({ batches: 12 }, setting)), PHONE_STAGE, model.maxRevenue, nameBox);
+  const again = process.hrtime.bigint();
+  app.layoutScene(all, PHONE_STAGE, model.maxRevenue, nameBox, twelve);
+  const added = Number(process.hrtime.bigint() - again) / 1e6;
+  assert.ok(added < 60, "the thirteenth group took " + added.toFixed(0) + " ms");
 });
 
 test("numbers are made safe before they reach a buffer", () => {

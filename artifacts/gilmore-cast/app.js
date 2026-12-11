@@ -14,12 +14,13 @@
   var L = window.GilmoreLogic;
   var FLASH_MS = 1600;
   var SLOW_MS = 1000;              // after this long without a drawing, say what is being arranged
-  var SECTION_IDS = ["drawing", "lists", "most-hits", "connected", "guests"];
+  var SECTION_IDS = ["drawing", "lists", "most-hits", "zero", "connected", "guests"];
   var DEFAULT_EPISODES = 10;       // where the lists split regulars from guests
   var TURN_STEP = 15;              // degrees per press
   var TILT_STEP = 10;
   var ZOOM_STEP = 1.5;             // times per press
-  var MAX_REBUILDS = 3;            // times the drawing is started again after the browser drops it
+  var MAX_REBUILDS = 3;            // times in a row the drawing is started again after the browser drops it
+  var STEADY_MS = 30000;           // a restarted drawing that stays up this long clears that count
   var KEY_AMOUNTS = [["key-disc-100", 100e6], ["key-disc-500", 500e6], ["key-disc-2000", 2e9]];
   var NO_MATCH = "No cast member matches. Try a first name.";
 
@@ -57,7 +58,9 @@
     setting: defaultSetting, guests: false, allGuests: false, allMovies: false, query: "", open: new Set(),
     episodes: DEFAULT_EPISODES, sharedOnly: false, batches: 1,
     selection: null,             // {kind: "p" or "m", id} of the body whose details are open
-    drag: false                  // the switch: a finger drag turns the drawing (touch), the wheel zooms it (mouse)
+    listPerson: null,            // the cast member whose row in the lists a link last led to (their id), if that is what the address names
+    drag: false,                 // the switch: a finger drag turns the drawing (touch), the wheel zooms it (mouse)
+    titles: false                // the switch: movie titles are placed before cast members' names
   };
   var rowsById = new Map();      // person id -> the element that stands for that person in the current render
   var unknownBuilt = false;
@@ -282,10 +285,14 @@
   var drawingOff = false;        // this browser cannot show the drawing: the text block stands in for it
   var stageLost = false;
   var rebuilds = 0;
-  var drawn = null;              // what the last render chose: the set, and each body's key
+  var idle = "";                 // why the stage is empty, when there is nothing to draw: said in the hint row under it
+  var drawn = null;              // what the last render chose: the set, each body's key, and the layout on the stage
+  var moreBatches = 1;           // how many groups the "Show more" button would bring the drawing to
   var coarse = window.matchMedia("(pointer: coarse)");
   var calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   var slowTimer = null;
+  var steadyTimer = null;
+  var VIEW_CONTROLS = ["drag-switch", "titles-switch", "zoom-in", "zoom-out", "reset-view", "turn-left", "turn-right", "tilt-up", "tilt-down"];
 
   function keyOf(selection) { return selection ? selection.kind + selection.id : null; }
 
@@ -310,21 +317,24 @@
     return drawn.keys.has(keyOf(selection));
   }
 
-  /* The text in the middle of the stage when there is nothing to draw, with the ways out. */
+  /* What stands in the middle of the stage when nothing is drawn: the ways out (buttons, a link). Why
+   * nothing is drawn is said once, in the hint row under the stage (renderHint). The only text here is
+   * the line shown while the drawing's files are still arriving. */
   function stageNote(text, actions) {
     var note = $("stage-note");
-    if (!text) { show(note, false); return; }
-    $("stage-note-text").textContent = text;
     var offer = actions || {};
-    $("note-episodes").textContent = offer.episodes === undefined || offer.episodes === null ? "" : "Show " + episodeWords(offer.episodes);
-    show($("note-episodes"), $("note-episodes").textContent !== "");
-    $("note-episodes").dataset.value = offer.episodes === undefined || offer.episodes === null ? "" : String(offer.episodes);
-    $("note-dollars").textContent = offer.dollars === undefined || offer.dollars === null ? "" : "Show " + settingWords(offer.dollars) + " or more";
-    show($("note-dollars"), $("note-dollars").textContent !== "");
-    $("note-dollars").dataset.value = offer.dollars === undefined || offer.dollars === null ? "" : String(offer.dollars);
+    var episodes = offer.episodes === undefined || offer.episodes === null ? null : offer.episodes;
+    var dollars = offer.dollars === undefined || offer.dollars === null ? null : offer.dollars;
+    $("stage-note-text").textContent = text;
+    $("note-episodes").textContent = episodes === null ? "" : "Show " + episodeWords(episodes);
+    show($("note-episodes"), episodes !== null);
+    $("note-episodes").dataset.value = episodes === null ? "" : String(episodes);
+    $("note-dollars").textContent = dollars === null ? "" : "Show " + settingWords(dollars) + " or more";
+    show($("note-dollars"), dollars !== null);
+    $("note-dollars").dataset.value = dollars === null ? "" : String(dollars);
     show($("note-again"), offer.again === true);
     show($("note-lists"), offer.lists === true);
-    show(note, true);
+    show(note, text !== "" || episodes !== null || dollars !== null || offer.again === true || offer.lists === true);
   }
 
   function renderDrawing(keepView) {
@@ -338,7 +348,8 @@
     set.people.forEach(function (item) { keys.add("p" + item.person.id); });
     set.movies.forEach(function (item) { keys.add("m" + item.movie.id); });
     set.hollow.forEach(function (item) { keys.add("m" + item.movie.id); });
-    drawn = { set: set, keys: keys };
+    var earlier = drawn && keepView === true ? drawn.layout : null;      // "Show more" grows the layout already on the stage
+    drawn = { set: set, keys: keys, layout: null };
     if (state.selection && !isDrawn(state.selection)) { state.selection = null; }
 
     var bodyCount = set.people.length + set.movies.length + set.hollow.length;
@@ -346,31 +357,41 @@
     var empty = set.people.length === 0;
     var query = L.fold(state.query.trim());
 
-    // The summary: what is drawn, in words. Hidden when nothing is.
-    var summary = "", extra = [];
+    // The summary: what is drawn, in words. Nothing when nothing is. The longer sentence is the
+    // drawing's description for a screen reader only.
+    var summary = "", describe = "", extra = [], noHitLink = false;
     if (!empty && !tooMany) {
-      summary = "A drawing of " + plural(set.people.length, "cast member", "cast members") + " and " +
-        plural(set.movies.length, "movie", "movies") + ", with a line from each movie to every cast member in it. " +
-        hasHave(set.shared, "movie", "movies") + " two or more cast members. The lists have the same information.";
-      if (query !== "") {
-        extra.push("Showing " + number(set.people.length) + " of " + plural(set.beforeSearch, "cast member", "cast members") + ".");
-      } else if (set.total > set.people.length) {
-        extra.push("Showing " + number(set.people.length) + " of " + plural(set.total, "cast member", "cast members") +
-          ", the " + number(set.people.length) + " with the most hits.");
+      var counts = plural(set.people.length, "cast member", "cast members") + " and " + plural(set.movies.length, "movie", "movies");
+      var sharing = hasHave(set.shared, "movie", "movies") + " two or more cast members.";
+      summary = counts + ". " + sharing;
+      describe = "A drawing of " + counts + ", with a line from each movie to every cast member in it. " + sharing +
+        " The lists have the same information.";
+      if (set.total > set.within) {
+        extra.push("Showing " + number(set.people.length) + " of the " + number(set.total) + " cast members who " +
+          (query === "" ? "have a hit, the " + number(set.people.length) + " with the most hits." : "match."));
       }
-      if (set.leftOut > 0) {
-        extra.push(hasHave(set.leftOut, "cast member", "cast members") + " no movie at this setting.");
+      if (set.leftOut > 0 && set.guestsLeftOut > 0) {
+        extra.push(hasHave(set.leftOut, "more cast member", "more cast members") + " no hit at " + words +
+          ". The lists do not show guests with no hits.");
+      } else if (set.leftOut > 0) {
+        extra.push(hasHave(set.leftOut, "cast member", "cast members") + " no hit at " + words + ".");
+        noHitLink = !$("zero").hidden;      // they are regulars: the lists name them in one group
       }
     }
     $("draw-summary").textContent = summary;
+    $("draw-describe").textContent = describe;
     $("draw-extra").textContent = extra.join(" ");
+    show($("draw-no-hit"), noHitLink);
 
-    // "Show more": the next group, unless it would pass a ceiling.
+    // "Show more": the next group that adds someone, unless it would pass a ceiling.
     var more = 0;
-    if (!empty && !tooMany && set.total > set.people.length) {
-      var next = currentSet({ batches: state.batches + 1 });
-      if (L.withinCaps(next.people.length + next.movies.length + next.hollow.length, next.lines)) {
+    moreBatches = state.batches;
+    if (!empty && !tooMany) {
+      for (var ahead = state.batches + 1; more === 0 && (ahead - 1) * L.BATCH < set.total; ahead++) {
+        var next = currentSet({ batches: ahead });
+        if (!L.withinCaps(next.people.length + next.movies.length + next.hollow.length, next.lines)) { break; }
         more = next.people.length - set.people.length;
+        moreBatches = ahead;
       }
     }
     $("draw-more").textContent = more > 0 ? "Show " + plural(more, "more cast member", "more cast members") : "";
@@ -393,36 +414,49 @@
     }
     if (stageLost) { return; }
 
+    // Nothing to draw: the hint row says why, the stage offers the ways out, and the view's controls are off.
     if (tooMany) {
       stage.setScene({ bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } }, false);
-      stageNote(plural(set.people.length, "cast member", "cast members") + " and " + plural(set.movies.length, "movie", "movies") +
-        " are too many to draw at once.", { episodes: stepFrom(L.EPISODE_STEPS, state.episodes, 1), dollars: stepFrom(settings, state.setting, 1), lists: true });
+      idle = plural(set.people.length, "cast member", "cast members") + " and " + plural(set.movies.length, "movie", "movies") +
+        " are too many to draw at once.";
+      stageNote("", { episodes: stepFrom(L.EPISODE_STEPS, state.episodes, 1), dollars: stepFrom(settings, state.setting, 1), lists: true });
       renderKey(null);
+      renderHint();
       return;
     }
     if (empty) {
       stage.setScene({ bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } }, false);
       var lowerSteps = { episodes: stepFrom(L.EPISODE_STEPS, state.episodes, -1), dollars: lowerSetting() };
       if (query !== "" && set.beforeSearch > 0) {
-        stageNote(NO_MATCH);
+        idle = NO_MATCH;
+        stageNote("");
       } else if (state.sharedOnly && currentSet({ sharedOnly: false, query: "" }).people.length > 0) {
-        stageNote("No movie has two or more cast members at these settings.", lowerSteps);
+        idle = "No movie that earned " + words + " or more has two or more cast members with " + episodeWords(state.episodes) + ".";
+        stageNote("", lowerSteps);
       } else {
-        stageNote("No cast member with " + episodeWords(state.episodes) + " has a movie that earned " + words +
-          " or more worldwide.", lowerSteps);
+        idle = "No cast member with " + episodeWords(state.episodes) + " has a movie that earned " + words + " or more worldwide.";
+        stageNote("", lowerSteps);
       }
       renderKey(null);
+      renderHint();
       return;
     }
+    idle = "";
     stageNote("");
+    renderHint();
 
-    // The layout is told how big each name is, so it can turn the drawing to where the most names fit.
-    var layout = L.layoutScene(set, stage.size(), model.maxRevenue, function (id) {
-      return stage.measure(markName(model.byId.get(id)), true);
-    });
-    // A movie's label is its title; two drawn movies with one title both add the year.
+    // A movie's label is its title; two drawn movies with one title both add the year. The largest movie
+    // on show also carries its amount, so size can be read on the stage itself.
     var titles = new Map();
     set.movies.concat(set.hollow).forEach(function (item) { titles.set(item.movie.title, (titles.get(item.movie.title) || 0) + 1); });
+    function titleOf(movie) { return titles.get(movie.title) > 1 ? movie.title + ", " + movie.year : movie.title; }
+    var largest = set.movies[0].movie;
+    var largestLabel = titleOf(largest) + ", " + amount(largest.revenue);
+    // The layout is told how big each name is, and that one label, so it can keep a place for each.
+    var layout = L.layoutScene(set, stage.size(), model.maxRevenue, function (id) {
+      return stage.measure(markName(model.byId.get(id)), true);
+    }, earlier, stage.measure(largestLabel, false));
+    drawn.layout = layout;
     var order = new Map(), byHits = new Map();
     set.movies.forEach(function (item, at) { order.set(item.movie.id, at); });       // biggest box office first
     set.people.forEach(function (item, at) { byHits.set(item.person.id, at); });     // most hits first
@@ -432,8 +466,9 @@
         body.order = byHits.get(body.id);
       } else {
         var movie = model.movieById.get(body.id);
-        body.label = titles.get(movie.title) > 1 ? movie.title + ", " + movie.year : movie.title;
         body.order = order.has(body.id) ? order.get(body.id) : set.movies.length;
+        body.lead = body.id === largest.id && !body.hollow;
+        body.label = body.lead ? largestLabel : titleOf(movie);
       }
     });
     stage.setScene(layout, keepView === true);
@@ -453,7 +488,7 @@
 
   function renderGoTo(set) {
     var select = $("go-to");
-    var options = [el("option", "", "")];
+    var options = [el("option", "", "No cast member selected")];
     options[0].value = "";
     set.people.slice().sort(function (a, b) {
       return leadName(a.person).localeCompare(leadName(b.person), "en") || (a.person.id - b.person.id);
@@ -541,7 +576,7 @@
     show($("close-details"), selection !== null);
     $("go-to").value = selection && selection.kind === "p" ? String(selection.id) : "";
     if (!selection) {
-      fill(body, [el("p", "card-line", "Select a circle for details.")]);
+      fill(body, []);            // the hint under the drawing says how to select; nothing to say twice
       return;
     }
     if (selection.kind === "p") {
@@ -561,11 +596,20 @@
    * address, so the drawing brings it to the middle; a tap on the body itself never moves the view. */
   function select(next, fromOutside) {
     state.selection = next && isDrawn(next) ? { kind: next.kind, id: next.id } : null;
+    state.listPerson = null;
     renderDetails();
     applyMarks();
     if (state.selection && fromOutside && stage && !stageLost) { stage.focusOn(keyOf(state.selection)); }
+    writeUrl(addressHash());
+  }
+
+  /* What the address should end with: the cast member a lists link last led to, else the selection,
+   * else a section's name left as it is. A selection that is gone leaves nothing behind. */
+  function addressHash() {
+    if (state.listPerson !== null) { return "#p" + state.listPerson; }
+    if (state.selection) { return "#" + keyOf(state.selection); }
     var here = window.location.hash;
-    writeUrl(state.selection ? "#" + keyOf(state.selection) : (/^#[pm]\d+$/.test(here) ? "" : here));
+    return /^#[pm]\d+$/.test(here) ? "" : here;
   }
 
   // ---- the view: buttons, keys, the drag switch
@@ -599,13 +643,39 @@
     var touch = coarse.matches;
     $("stage").classList.toggle("dragging", state.drag);
     $("drag-switch").setAttribute("aria-pressed", state.drag ? "true" : "false");
+    $("titles-switch").setAttribute("aria-pressed", state.titles ? "true" : "false");
     // One switch. On a touch screen it decides whether a drag turns the drawing or scrolls the page;
     // with a mouse a drag always turns it, and the switch decides whether the wheel zooms it or scrolls the page.
     $("drag-switch").textContent = touch ? "Drag to turn the view" : "Scroll to zoom";
-    var first = touch ? (state.drag ? "Drag to turn the view." : "Dragging scrolls the page.") : "Drag to turn the view.";
-    var second = touch ? "Pinch to zoom." : (state.drag ? "Scroll to zoom." : "Hold Ctrl or Cmd and scroll to zoom.");
-    $("stage-hint").textContent = first + " " + second + " Select a circle for details.";
-    if (stage) { stage.setDrag(state.drag); }
+    renderHint();
+    if (stage) {
+      stage.setDrag(state.drag);
+      stage.setTitlesFirst(state.titles);
+    }
+  }
+
+  /* The row under the stage. With a drawing on it: how to turn and zoom it, and how to select. With the
+   * drawing stopped, or nothing to draw: that, said once and here, and the controls that would move a
+   * drawing are off. */
+  function renderHint() {
+    var touch = coarse.matches;
+    var how;
+    if (stageLost) {
+      how = rebuilds < MAX_REBUILDS ? "The drawing stopped. Select Try again to draw it again. If it stops again, reload the page." :
+        "The drawing stopped. Reload the page to draw it again. The lists below still work.";
+    } else if (idle !== "") {
+      how = idle;
+    } else if (touch) {
+      how = (state.drag ? "Drag to turn the view. Pinch to zoom." : "Dragging scrolls the page. Use Zoom in and Zoom out to zoom the drawing.") +
+        " Select a cast member or movie for details.";
+    } else {
+      how = "Drag to turn the view. " + (state.drag ? "Scroll to zoom." : "Hold Control or Command and scroll to zoom.") +
+        " Select a cast member or movie for details.";
+    }
+    var off = stageLost || idle !== "";
+    if ($("stage-hint").textContent !== how) { $("stage-hint").textContent = how; }
+    $("stage-hint").classList.toggle("state", off);
+    VIEW_CONTROLS.forEach(function (id) { $(id).disabled = off; });
   }
 
   function setDrag(on) {
@@ -633,10 +703,12 @@
         view: $("stage-view"), overlay: $("stage-labels"), logic: L,
         onPick: function (picked) { select(picked, false); },
         onView: onView,
-        onResize: function () { renderDrawing(false); },
+        onResize: resized,
         onLost: function () {
           stageLost = true;
-          stageNote("The drawing stopped. Reload the page to draw it again.", { again: true });
+          window.clearTimeout(steadyTimer);
+          stageNote("", { again: rebuilds < MAX_REBUILDS });
+          renderDrag();
         },
         onRestored: rebuild
       });
@@ -646,21 +718,37 @@
       return;
     }
     stageLost = false;
-    stage.setDrag(state.drag);
+    renderDrag();
     renderDrawing(false);
     if (savedView && stage) { stage.setView(savedView); }
     if (state.selection && !savedView) { stage.focusOn(keyOf(state.selection)); }
   }
 
-  /* After the browser dropped the drawing: start it again, a few times at most, then leave the lists. */
+  /* The stage changed size (a rotated phone, a resized window): everything is laid out again for the
+   * new size, and the reader keeps their turn, tilt and how far they had zoomed. */
+  function resized() {
+    var before = stage.getView();
+    renderDrawing(false);
+    if (!stage || stageLost || !drawn.layout) { return; }
+    var middle = { x: 0, y: 0, z: 0 };
+    var key = keyOf(state.selection);
+    drawn.layout.bodies.forEach(function (body) { if (body.key === key) { middle = body; } });
+    stage.setView({ azimuth: before.azimuth, polar: before.polar, zoom: before.zoom / before.fit * drawn.layout.fit, target: middle });
+  }
+
+  /* After the browser dropped the drawing: start it again, a few times in a row at most. One that then
+   * stays up is counted as recovered, so a phone that drops the drawing now and then keeps getting it back. */
   function rebuild() {
-    if (!stage || !stageLost) { return; }
+    if (!stage || !stageLost || rebuilds >= MAX_REBUILDS) { return; }
     rebuilds += 1;
-    if (rebuilds > MAX_REBUILDS) { drawingFailed(); return; }
     var saved = stage.getView();
     stage.dispose();
     stage = null;
     startStage(saved);
+    window.clearTimeout(steadyTimer);
+    steadyTimer = window.setTimeout(function () {
+      if (stage && !stageLost) { rebuilds = 0; }
+    }, STEADY_MS);
   }
 
   // The hook stage.js calls when it has loaded. inspect() is for the tests and the capture script.
@@ -705,13 +793,13 @@
   function render(keepView) {
     renderLists();
     renderDrawing(keepView);
-    writeUrl(window.location.hash);
+    writeUrl(addressHash());
   }
 
   /* For a change only the lists show (guests in or out, a longer list). */
   function refreshLists() {
     renderLists();
-    writeUrl(window.location.hash);
+    writeUrl(addressHash());
   }
 
   // ---- moving to a person's row in the lists
@@ -731,7 +819,8 @@
       refreshLists();
     }
     var target = rowsById.get(id);   // always there: every regular has a row or a place in the no-hits group
-    writeUrl("#p" + id);
+    state.listPerson = id;
+    writeUrl(addressHash());
     var focusable = target.tagName === "DETAILS" ? target.firstElementChild : target;
     target.scrollIntoView({ block: "center" });
     focusable.focus({ preventScroll: true });
@@ -831,10 +920,15 @@
     state.sharedOnly = !state.sharedOnly;
     state.batches = 1;
     renderDrawing(false);
+    writeUrl(addressHash());     // a selection the switch removed leaves the address too
   });
   $("draw-more").addEventListener("click", function () {
-    state.batches += 1;
+    state.batches = Math.max(state.batches + 1, moreBatches);
     renderDrawing(true);         // what is already drawn stays where it is, and so does the view
+  });
+  $("titles-switch").addEventListener("click", function () {
+    state.titles = !state.titles;
+    renderDrag();
   });
   $("go-to").addEventListener("change", function () {
     var id = Number($("go-to").value);
@@ -859,7 +953,8 @@
     }
     event.preventDefault();
   });
-  coarse.addEventListener("change", renderDrag);
+  // Older browsers have addListener here and no addEventListener; without either the hint simply does not follow a change of pointer.
+  if (coarse.addEventListener) { coarse.addEventListener("change", renderDrag); } else if (coarse.addListener) { coarse.addListener(renderDrag); }
   // The drawing's files did not arrive, are not the files that were published, will not run, or this
   // browser runs no modules: the text block and the lists.
   $("stage-script").addEventListener("error", drawingFailed);
@@ -877,6 +972,8 @@
   readUrl();
   show($("app"), true);
   renderDrag();
-  render(false);
-  followHash();
+  renderLists();
+  renderDrawing(false);
+  followHash();                  // a cast member or movie named in the address, before the address is tidied
+  writeUrl(addressHash());
 })();

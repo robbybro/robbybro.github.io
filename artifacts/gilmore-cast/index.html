@@ -17,7 +17,7 @@
     <h1>Where the Gilmore Girls cast went</h1>
   </header>
 
-  <noscript><p class="notice">Turn on JavaScript to see the cast lists and the circles that join cast members to movies.</p></noscript>
+  <noscript><p class="notice">Turn on JavaScript to see the cast lists and the drawing that joins cast members to movies.</p></noscript>
   <p class="notice" id="load-error" hidden>The cast data did not load. Reload the page to try again.</p>
   <p class="notice" id="expired" hidden>The cast data is more than six months old, so this page no longer shows it. It needs a refresh before the lists come back.</p>
 
@@ -25,36 +25,39 @@
     <section id="drawing" aria-labelledby="drawing-heading">
       <h2 id="drawing-heading">Cast members and their hit movies</h2>
 
-      <div class="field">
-        <label for="bar">A hit earned at least</label>
-        <select id="bar" autocomplete="off">
-          <option value="25">$25 million</option>
-          <option value="50">$50 million</option>
-          <option value="100" selected>$100 million</option>
-          <option value="200">$200 million</option>
-          <option value="500">$500 million</option>
-          <option value="1000">$1 billion</option>
-        </select>
-      </div>
-      <div class="field draw-only">
-        <label for="eps">Cast members with at least</label>
-        <select id="eps" autocomplete="off">
-          <option value="1">1 episode</option>
-          <option value="5">5 episodes</option>
-          <option value="10" selected>10 episodes</option>
-          <option value="50">50 episodes</option>
-          <option value="100">100 episodes</option>
-        </select>
+      <div class="fields">
+        <div class="field">
+          <label for="bar">A hit earned at least</label>
+          <select id="bar" autocomplete="off">
+            <option value="25">$25 million</option>
+            <option value="50">$50 million</option>
+            <option value="100" selected>$100 million</option>
+            <option value="200">$200 million</option>
+            <option value="500">$500 million</option>
+            <option value="1000">$1 billion</option>
+          </select>
+        </div>
+        <div class="field draw-only">
+          <label for="eps">Cast members with at least</label>
+          <select id="eps" autocomplete="off">
+            <option value="1">1 episode</option>
+            <option value="5">5 episodes</option>
+            <option value="10" selected>10 episodes</option>
+            <option value="50">50 episodes</option>
+            <option value="100">100 episodes</option>
+          </select>
+        </div>
       </div>
       <p class="status draw-only" id="draw-status" role="status" tabindex="-1"></p>
-      <p class="summary draw-only"><span id="draw-summary"></span> <span id="draw-extra"></span> <a href="#lists">Go to the regular and guest lists</a></p>
+      <p class="summary draw-only"><span id="draw-summary"></span> <span id="draw-extra"></span> <a href="#zero" id="draw-no-hit" hidden>Go to cast members with no hit</a></p>
+      <p id="draw-describe" hidden></p>
 
       <div class="fallback" id="draw-fallback" hidden>
         <p>The drawing cannot be shown in this browser. The lists below show the same cast members and movies.</p>
         <p><a href="#lists">Go to the regular and guest lists</a></p>
       </div>
 
-      <div class="stage draw-only" id="stage" role="group" tabindex="0" aria-label="Cast members and the movies they appeared in" aria-describedby="draw-summary draw-keys">
+      <div class="stage draw-only" id="stage" role="group" tabindex="0" aria-label="Cast members and the movies they appeared in" aria-describedby="draw-describe draw-keys">
         <div class="stage-view" id="stage-view">
           <div class="stage-labels" id="stage-labels" aria-hidden="true"></div>
           <div class="stage-note" id="stage-note" hidden>
@@ -67,12 +70,24 @@
             </div>
           </div>
         </div>
-        <p class="stage-hint" id="stage-hint"></p>
+        <p class="stage-hint" id="stage-hint" role="status"></p>
       </div>
       <p id="draw-keys" hidden>Arrow keys turn the view. Plus and minus zoom. Escape closes details.</p>
 
-      <div class="controls draw-only">
+      <div class="details draw-only" id="details">
+        <div class="details-body" id="details-body" aria-live="polite"></div>
+        <div class="details-row">
+          <label for="go-to">Show a cast member</label>
+          <select id="go-to" autocomplete="off"></select>
+          <button type="button" class="plain-button" id="close-details" hidden>Close details</button>
+        </div>
+      </div>
+
+      <div class="controls two draw-only">
         <button type="button" class="plain-button toggle" id="drag-switch" aria-pressed="false"></button>
+        <button type="button" class="plain-button toggle" id="titles-switch" aria-pressed="false">Show movie titles</button>
+      </div>
+      <div class="controls draw-only">
         <button type="button" class="plain-button" id="zoom-in">Zoom in</button>
         <button type="button" class="plain-button" id="zoom-out">Zoom out</button>
         <button type="button" class="plain-button" id="reset-view">Reset view</button>
@@ -85,13 +100,14 @@
       </div>
 
       <button type="button" class="plain-button wide draw-only" id="draw-more" hidden></button>
+      <p class="to-lists draw-only"><a href="#lists">Go to the regular and guest lists</a></p>
 
       <div class="key draw-only" role="group" aria-label="Key">
-        <p class="sub">A line joins each movie to every cast member in it. A bigger movie circle means more worldwide box office.</p>
+        <p class="sub">A line joins each movie to every cast member in it.</p>
         <ul class="key-marks">
           <li><span class="mark cast" aria-hidden="true"></span>Cast member</li>
           <li><span class="mark movie" aria-hidden="true"></span>Movie</li>
-          <li><span class="mark under" aria-hidden="true"></span>Movie under the setting, not counted</li>
+          <li><span class="mark under" aria-hidden="true"></span><span>Movie that earned under <span class="setting-words"></span></span></li>
         </ul>
         <p class="key-caption">Movie circle size is worldwide box office</p>
         <ul class="key-sizes">
@@ -99,19 +115,8 @@
           <li><span class="disc-box"><span class="disc" id="key-disc-500" aria-hidden="true"></span></span>$500 million</li>
           <li><span class="disc-box"><span class="disc" id="key-disc-2000" aria-hidden="true"></span></span>$2 billion</li>
         </ul>
-        <p class="sub">The three circles match the drawing at the starting zoom. All cubes are the same size.</p>
+        <p class="sub">The three circles match the drawing after Reset view. Every cast member is drawn the same size.</p>
         <p class="note">Billing is the place in the movie's cast list on The Movie Database, not the size of the part.</p>
-      </div>
-
-      <div class="details draw-only" id="details">
-        <div class="details-top">
-          <div class="field">
-            <label for="go-to">Go to a cast member</label>
-            <select id="go-to" autocomplete="off"></select>
-          </div>
-          <button type="button" class="plain-button" id="close-details" hidden>Close details</button>
-        </div>
-        <div class="details-body" id="details-body" aria-live="polite"></div>
       </div>
 
       <div class="search">
@@ -123,8 +128,8 @@
     </section>
 
     <section id="lists" aria-labelledby="lists-heading">
-      <h2 id="lists-heading">Lists: the same data as text</h2>
-      <p class="sub draw-only">The lists always split at 10 episodes; the drawing follows the episode setting above.</p>
+      <h2 id="lists-heading">Regular and guest lists</h2>
+      <p class="sub draw-only">The Cast members with at least choice changes only the drawing. Regulars have 10 or more episodes.</p>
       <p class="status" id="status" role="status" tabindex="-1"></p>
 
       <section id="most-hits" aria-labelledby="most-hits-heading">
@@ -189,7 +194,7 @@
 </main>
 <script src="data/cast.js"></script>
 <script src="logic.js"></script>
-<script type="module" src="stage.js" id="stage-script" integrity="sha384-t4G44vVZ5JujEgzSGu+a5IKxRhHKNljmk+RzQdPw7a3Hzpu56PxEJza/K31mTqI0"></script>
+<script type="module" src="stage.js" id="stage-script" integrity="sha384-huN/bcPUDVZzM6XCgxDziMRnknNViHg2qxf6t35vtjb/fCz7a04+gxVv2hOybeId"></script>
 <script src="app.js"></script>
 </body>
 </html>

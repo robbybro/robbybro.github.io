@@ -328,3 +328,103 @@ New or rewritten tests: logic "labels: wrapped by words…", "every cast member'
 | Same picture across devices | Name sizes come from the device's own font, so the packing can differ between devices; on one device it is the same on every load (tested) |
 | Layout time on a phone | Not measured |
 | Bodies hidden at settings other than the default | Not re-counted after this pass |
+
+### Live check of the label fix pass (added after the commit; not in commit `e06ad9a`)
+
+| Item | Result |
+|---|---|
+| Commit | `e06ad9adade9c73fe470a9961e6a810211659851`, committed 6:36pm Pacific on 2026-12-10; `origin/main` matched it by 6:38pm (the `git-push` job; no push by hand) |
+| Live | The new `index.html` was served at 6:38pm; `index.html`, `stage.js`, `logic.js`, `app.js` and `style.css` as served have the committed files' sha256; the drawing started, so the browser accepted `stage.js` against its new integrity value |
+| Capture run | `tests/capture.js` against the live address into `captures/` (overwritten): 60 stills and `evidence.json`, taken 2026-12-11T02:38Z. 0 console messages apart from three.js's own line at the forced context loss; the only host asked was `robbybro.com` |
+| Starting view, 390 px | 26 cast members, 26 named; 75 movies, 2 titled; starting zoom 0.45. Sookie St. James selected: 3 of her 14 titled. Zoomed 3.4 times on her with nothing selected: 14 on the stage, 5 titled |
+| Starting view, 1280 px | 26 cast members, 26 named; 75 movies, 47 titled; starting zoom 1. Sookie St. James selected: 14 of 14 titled. Zoomed 3.4 times on her with nothing selected: 11 on the stage, 11 titled |
+| Label rules measured on the live page | Farthest label from its own body 2.3 px; 0 labels over a cube; 0 labels overlapping; 0 bodies hidden, at both widths, at the starting view and with Sookie St. James selected |
+| Same after a reload | Bodies, labels and canvas pixels identical at both widths |
+| First screen | 390 by 844: stage 417 to 822 px, first button at 830 px. 1280 by 900: stage 261 to 901 px, so its last pixel row and the buttons are below the fold |
+
+## Fix pass after round one
+
+Fix list: `fix-list.md` rows G1 to G13. The first builder of this pass stopped mid-pass with its work uncommitted; a second builder audited that work row by row before changing anything, then finished it. This section is the record of both.
+
+### Audit of the uncommitted work (7:25pm Pacific, 2026-12-10, before any change by the second builder)
+
+Read: `git diff HEAD` for `index.html`, `app.js`, `logic.js`, `stage.js`, `style.css`; the test names in both suites; one full run of each suite on the tree as found. Logic 49 of 49, script 61 of 61, browser 43 of 51 (8 failing, named below).
+
+| Row | State found | What was there | What was missing |
+|---|---|---|---|
+| G1 | Partly | Details moved directly under the stage's hint row; nothing selected leaves only the picker row; "Select a cast member or movie for details." is only in the hint; `pickBodies` and the second-tap cycle in `stage.js` | Browser test "a second tap on the same spot…" fails at "a tap somewhere else starts over"; tests "buttons and keys" (Tab order) and "with a mouse" (old sentence) still expect the old layout |
+| G2 | Done in code | The switch, `aria-pressed`, the check mark (the page's `.toggle` style), `setTitlesFirst`, movies ranked before cast members, the selection first | The 390 and 1280 px counts; no still |
+| G3 | Partly | Items 1 to 3, 5 to 12, 15, 16 in place, verbatim | Item 4's key line reads "Movie that earned under {amount}", not the content designer's "Movie you searched for that earned under {amount}"; three browser tests still assert old strings |
+| G4 | Done | Two pickers side by side from 900 px; status and short summary above the stage; the lists link below the buttons | Nothing |
+| G5 | Partly | The largest movie's label carries its amount, has a place kept by the layout, is offered right after the selection's labels | At 390 px the label wraps to three lines and the browser test "the drawing appears" fails "label inside the stage" |
+| G6 | Done in code | `onAMovie` in the placer; logic and browser tests count titles over movies | The Sookie St. James test stops earlier on a G10 assertion, so its G6 count never ran |
+| G7 | Partly | Stopped drawing: nine controls `disabled`, the hint row carries the stopped message, the stage shows only Try again | The nothing-to-draw and too-many states still show the drag hint and live buttons; the context-loss test asserts the old place of the message |
+| G8 | Done | Shared-only judged group by group on the cast members drawn; logic test at every choice and group count; browser test passes | Nothing |
+| G9 | Partly | Grid lookup for disc clashes; a new group is laid out without redoing earlier ones; logic time-budget test; `resized()` keeps turn, tilt and zoom | No browser measurement at 4 times throttle; no test of the resize |
+| G10 | Partly | `cubeOutline` (six-sided hull), `convexGap`, places found against the hull; logic test at turned and tilted views; browser test at turned and tilted views passes | "selecting a cast member titles their movies first…" fails: "the stage's cube outline has a corner … that the view does not give" (zoomed in, selected) |
+| G11 | Not started | The size test still reads `inspect().r` | The pixel measurement and the mutation proof |
+| G12 | Partly | `addressHash()` drops a selection that is gone; rebuild count clears after 30 s up; both `matchMedia` listeners guarded; a tap under the slop restores the view; `fold` maps ø, đ, ł, ß (logic test) | "search in the drawing…" times out waiting for the details; no test for the address or the rebuild count |
+| G13 | Not started | `tests/capture.js` unchanged | The crop fix and the new stills |
+
+Scratch found: `artifacts/gilmore-cast/shots/` (two stills, `titles-390.png` and `titles-1280.png`, written 7:15pm, referenced by no file). Deleted, not committed.
+
+### State after the pass, row by row
+
+Numbers are from a local run of `tests/capture.js` on the tree that was committed (Chromium, hardware WebGL); the live numbers follow the commit, below.
+
+| Row | Status | What is built, and the evidence |
+|---|---|---|
+| G1 | Met | The details stand directly under the stage's hint row and above every button and the key, at every width (390 px: stage 370 to 845 px, details from 853 px, first button at 909 px). Nothing selected: one row, the "Show a cast member" picker, no blank room; "Select a cast member or movie for details." is only in the hint row. Selected: the name is the first line ("Sookie St. James"). A second tap on the same spot selects the next nearest body within 22 px, and round again. Browser tests "first screen at 390 x 844…", "a tap selects the body under it…", "a second tap on the same spot…" |
+| G2 | Met | "Show movie titles" in the row with the drag switch: constant label, `aria-pressed`, the page's check mark. On: movies are offered to the label placer before cast members, biggest box office first; the selection is still offered first, so the selected cast member is always named. Off by default. Titles shown at the Reset view with it on: 390 px 17 of 75 (6 of 26 cast members named); 1280 px 52 of 75 (23 of 26 named). Off: 1 and 45. Browser test "Show movie titles: on…"; stills `16-movie-titles-on-390.png`, `16-movie-titles-on-1280.png` |
+| G3 | Changed (one string) | Content items 1 to 3, 5 to 12, 15 and 16 are on the page verbatim (asserted in the browser tests). Item 4, the key's third line, is "Movie that earned under {amount}", not "Movie you searched for that earned under {amount}": the hollow mark is not a search result. It is the one movie the owner's request named (The Sisterhood of the Traveling Pants, `NAMED_MOVIE_ID` in `logic.js`), drawn hollow whenever it earned under the amount, with or without a search. The content designer's sentence would be untrue on the page; its true part is kept. For the content designer to rule |
+| G4 | Met | Above the stage: the two pickers (side by side from 900 px), the status sentence, the short summary. "Go to the regular and guest lists" is below the buttons. 1280 by 900: the stage is 257 to 897 px, whole on the first screen. Browser tests "first screen…", "headings, and the links…", "desktop…" |
+| G5 | Met | The largest movie on show is labelled with its amount ("Avengers: Endgame, $2.9 billion"), offered right after the selection's labels; the layout keeps a place for it as it does for each name. At 390 px the label wraps to three lines (132 px label width); every other label is two lines at most. It is the one title allowed over another movie, and only when it has no other place (0 at the Reset view at both widths). Browser test "names and titles at the starting view…" |
+| G6 | Met, at a cost | A movie's title never lies over a movie that is not its own: 0 at the Reset view and with Sookie St. James selected, at both widths (browser tests, counted on screen; logic test). No leader lines. Cost: with her selected, 11 of her 14 movies are titled at 1280 px (14 before this rule) and 0 of 14 at 390 px (3 before); at the Reset view 45 of 75 at 1280 px (47 before, still over half) and 1 of 75 at 390 px (2 before). Her details list all 14 directly under the stage |
+| G7 | Met | With the drawing stopped, or nothing to draw (no match, nothing at these choices, too many to draw): the two switches and the zoom, reset, turn and tilt buttons are `disabled` (nine controls), and the hint row carries the state's message in place of the drag instruction, said once; the stage itself shows only the ways out (Try again, or the two "Show …" buttons and the lists link). After three tries in a row the button goes and the row reads "The drawing stopped. Reload the page to draw it again. The lists below still work." Browser tests "when the browser drops the drawing…", "search in the drawing…", "only movies with two or more…", "more than the ceilings allow…" |
+| G8 | Met | Shared-only is judged group by group on the cast members drawn; a cast member appears from the group in which one of their movies gets its second. Logic test at every choice and every group count; browser test at `?bar=25&eps=1` with the cap active |
+| G9 | Met for the presses; one number over for a rotation | Disc clashes are looked up in a 64 px grid, and "Show more" lays out only the group it adds. Handler time of the twelve presses at `?bar=25&eps=1`, 390 px, processor slowed 4 times: 25, 45, 31, 43, 30, 36, 35, 39, 39, 43, 49, 34 ms (round one: 186 to 2,781 ms). A rotation or resize keeps turn, tilt and zoom and re-centres the selection (browser test "a rotated phone or a resized window…"). A rotation with all 494 cast members shown lays out all thirteen groups afresh: the longest task was 363 ms at 4 times slowdown. That figure is the browser's whole task (its own relayout, the layout, one frame), not the handler alone, which was not separated. Logic test: thirteen groups from scratch under 300 ms, one added group under 60 ms |
+| G10 | Met | The placer and both test files treat a cube as its six-sided outline on screen (`cubeOutline`, `convexGap`); the browser test works the outline out on its own from the view the stage reports. No label over a cube and every label within 4 px of its body at turned, tilted and zoomed views (logic test; browser test "the label rules hold when the view is turned, tilted and zoomed…"). Farthest label from its body: 2.3 px |
+| G11 | Met | New browser test "size, as drawn…": reads the canvas from a Playwright still, measures each movie's width in pixels across its line, and compares it with 2 x R_max x sqrt(box office / largest), at 1280 and 390 px, at the Reset view and after Zoom in. Halving the drawn radius in `stage.js` (`setScalar(body.r * 0.5)`, integrity value updated) fails it ("drawn 32 px wide; its box office says 64.00") while the old size test still passes; both files restored |
+| G12 | Met | A selection that a choice, the shared-only switch or a search removes leaves the address (browser tests "a selection that a choice removes…", "search in the drawing…"). The rebuild count clears once a restarted drawing has stayed up 30 seconds (browser test "a restarted drawing that stays up…", with that one wait shortened). Both `matchMedia` listeners are guarded. A press that moves under 8 px selects and leaves the view where it was (browser test "a second tap…"). `fold` maps ø, đ, ł and ß (logic test). On the page no search can show it: the one name with such a letter, Søren Hellerup, has no movie with a known box office, so he is in neither the drawing nor the lists |
+| G13 | Met | Not a page bug: the stage is 880 px wide at 1280 px, selected or not. `tests/capture.js` now widens a section's still to take in the whole stage; the `07-*-1280.png`, `08-none-shared-1280.png`, `10-search-*-1280.png` and `11-size-key-1280.png` stills are 880 px wide (688 before) |
+
+### What the second builder changed in the first builder's work
+
+| Area | Change |
+|---|---|
+| G7 | Extended from the stopped drawing to the three nothing-to-draw states: `idle` in `app.js`, `renderHint()` split out of `renderDrag()`, `stageNote()` now shows only the ways out; `.stage-hint.state` gives the message the text color |
+| Browser tests | Eight failing tests brought in line with the new layout and messages. Three were test faults rather than page faults: the stage is not drawn while it is off the screen, and with the details now between the stage and the buttons a press on a button can scroll the stage away, so the tests scroll it back before reading it |
+| Removed from a test | "soren finds Søren Hellerup" in the browser suite: he is never on the page (above). The logic test keeps the fold |
+| New browser tests | "size, as drawn…" (G11), "a rotated phone or a resized window…" (G9), "a selection that a choice removes…" (G12), "a restarted drawing that stays up…" (G12) |
+| `tests/capture.js` | The crop (G13); label rules measured against the cube's six-sided outline, with titles over other movies counted; stills for "Show movie titles" on at both widths and for a 390 px selection on the phone's screen; the twelve press times and the rotation; the four list counts; the stopped state read from the hint row |
+| README | The drawing table: shared-only, labels, selecting, resize, the address, the stopped and nothing-to-draw states |
+| Not changed | `stage.js` and `logic.js` are the first builder's, read line by line in the diff and left as they were; the integrity value in `index.html` and the README is the sha384 of that `stage.js` |
+
+### Tests (final runs before the commit)
+
+| Suite | Result |
+|---|---|
+| Script (`python3 -m unittest discover -s artifacts/gilmore-cast/tests`) | 61 ran, 61 passed |
+| Logic, vendored files, sources (`node --test artifacts/gilmore-cast/tests/logic.test.js`) | 49 ran, 49 passed (46 at `e06ad9a`) |
+| Browser, Chromium with the GPU on | 55 ran, 55 passed (48 at `e06ad9a`). Every test that loads the page asserts an empty console, which is where a content-policy refusal would appear |
+| Capture script, local | 63 stills and `evidence.json`; 0 console messages; the only host asked was `robbybro.com` (answered from the working tree) |
+
+Nine deliberate breaks, each on the working tree and then restored, each failing a named test: the drawn radius halved (G11); the view not restored after a resize (G9); the rebuild count never cleared, a removed selection left in the address, a jittery tap allowed to turn the view (G12); the controls left live with nothing to draw, the stopped message replaced by the drag hint (G7); a second tap picking the same body (G1); a title allowed over another movie (G6, browser and logic).
+
+### Not verified in this pass
+
+| What | Status |
+|---|---|
+| Android Chrome and iOS Safari on hardware | Not run. Everything above is Chromium on macOS at 390 and 1280 px |
+| A real pinch with the drag switch on | Not driven by any test; the hint says "Pinch to zoom." only with the switch on |
+| The first builder's changes to `tests/logic.test.js` | Run (49 of 49) and checked by the breaks above, not read line by line |
+| Handler time of a rotation alone | Not separated from the browser's task (363 ms at 4 times slowdown with every group shown) |
+| The label rules under a break of the six-sided outline (G10) | Not broken on purpose in this pass; the browser test works the outline out independently of the page |
+| Between 900 and 959 px wide the hint row can change from two lines to one when the "Scroll to zoom" switch is pressed, which changes the drawing's height and lays it out again (view kept) | Read from the styles, not run; the same was true at `e06ad9a` |
+
+### For the seats
+
+| Seat | Note |
+|---|---|
+| Content designer | Item 4's key line (G3 above). The largest movie's label is three lines at 390 px |
+| UX researcher | With a selection that has many movies, the details (692 px tall for Sookie St. James at 390 px) stand between the stage and the buttons, so a press on Zoom in can happen with the stage off the screen. G6's cost in titles. The nothing-to-draw message is now in the hint row in the text color, the stage holding only the buttons |

@@ -90,6 +90,9 @@ function createStage(options) {
   let flat = [];                 // the bodies on screen at the last frame: {x, y, r, rx, ry, kind, depth, shown}
   let labelled = [];             // keys that carried a label at the last frame
   let labelBoxes = [];           // where those labels are: {at, left, top, w, h}; a tap on a label selects its body
+  let cubeNow = logic.cubeOutline(logic.CUBE / 2, 0, 0);   // the outline every cube has on screen in the current view
+  let titlesFirst = false;       // the reader's switch: movie titles are placed before cast members' names
+  let lastTap = null;            // where the last tap was and what it picked, so a second tap there picks the next
   let boxes = new Map();         // label text + weight -> its measured lines and size
   let size = { width: 0, height: 0 };
   let drag = false;
@@ -126,7 +129,8 @@ function createStage(options) {
     meshes = null;
   }
 
-  /* next = {bodies: [{key, kind, id, x, y, z, r, hollow, small, home, nameAt, label, order}], lines: [[i, j]], fit, center}.
+  /* next = {bodies: [{key, kind, id, x, y, z, r, hollow, small, home, nameAt, label, order, lead}], lines: [[i, j]], fit, center}.
+   * lead: the largest movie on show, whose label is placed early.
    * order: the place a body's label takes among its kind (cast members by hits, movies by box office).
    * keepView leaves the camera where the reader put it (a group was added); otherwise the view starts over. */
   function setScene(next, keepView) {
@@ -135,6 +139,7 @@ function createStage(options) {
     flat = [];                   // what was on screen belongs to the scene that is going
     labelled = [];
     labelBoxes = [];
+    lastTap = null;
     // The ceilings are checked again here, before any object is made.
     if (!logic.withinCaps(next.bodies.length, next.lines.length)) {
       next = { bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } };
@@ -301,7 +306,8 @@ function createStage(options) {
 
     // A cube's outline on screen changes as the view turns; every cube has the same one.
     const now = getView();
-    const cube = logic.cubeExtent(logic.CUBE / 2 * zoom, now.azimuth, Math.PI / 2 - now.polar);
+    const cube = logic.cubeOutline(logic.CUBE / 2 * zoom, now.azimuth, Math.PI / 2 - now.polar);
+    cubeNow = cube;
     flat = current.bodies.map((body) => {
       point.set(body.x, body.y, body.z).project(camera);
       const x = (point.x + 1) / 2 * size.width, y = (1 - point.y) / 2 * size.height;
@@ -332,7 +338,9 @@ function createStage(options) {
   }
 
   function drawOverlay() {
-    // In order: the selection and its neighbours, search matches, cast members by hits, then movies by box office.
+    // In order: the selection and its neighbours, the largest movie (it carries its amount, so size can be
+    // read on the stage), search matches, then cast members by hits and movies by box office; with the
+    // reader's switch on, movies before cast members.
     const ranked = [];
     const seen = new Set();
     const offer = (at) => {
@@ -341,11 +349,14 @@ function createStage(options) {
       seen.add(at);
       const strong = body.kind === "p" || body.key === marks.selected;
       const boxed = boxFor(body.label, strong);
-      if (boxed.lines.length > 2 && body.key !== marks.selected) { return; }   // three lines is too much for the stage; the details and lists have it
-      // A name goes where the layout kept room for it; a title first tries the side facing away from its cube.
-      const prefer = body.kind === "p" ? body.nameAt || 0
+      // Three lines is too much for the stage (the details and lists have the words), except for the
+      // selection and the one label that is always shown.
+      if (boxed.lines.length > 2 && body.key !== marks.selected && body.lead !== true) { return; }
+      // A title first tries the side facing away from its cube.
+      // A label with a place kept for it (every name, and the largest movie's label) tries that first.
+      const prefer = body.nameAt >= 0 ? body.nameAt
         : (body.home >= 0 && flat[body.home] ? logic.placeFacing(flat[at].x - flat[body.home].x, flat[at].y - flat[body.home].y) : 0);
-      ranked.push({ at, self: at, body, strong, boxed, first: body.kind === "p", prefer,
+      ranked.push({ at, self: at, body, strong, boxed, first: body.kind === "p", prefer, always: body.lead === true,
         x: flat[at].x, y: flat[at].y, rx: flat[at].rx, ry: flat[at].ry, w: boxed.w, h: boxed.h,
         folded: boxed.folded ? { w: boxed.folded.w, h: boxed.folded.h } : null });
     };
@@ -353,11 +364,11 @@ function createStage(options) {
       .sort((a, b) => current.bodies[a].order - current.bodies[b].order);
     current.bodies.forEach((body, at) => { if (body.key === marks.selected) { offer(at); } });
     current.bodies.forEach((body, at) => { if (marks.near.has(body.key)) { offer(at); } });
+    current.bodies.forEach((body, at) => { if (body.lead === true) { offer(at); } });
     current.bodies.forEach((body, at) => { if (marks.found.has(body.key)) { offer(at); } });
-    byOrder("p").forEach(offer);
-    byOrder("m").forEach(offer);
+    (titlesFirst ? ["m", "p"] : ["p", "m"]).forEach((kind) => byOrder(kind).forEach(offer));
 
-    const places = logic.placeLabels(ranked, flat, size, logic.MAX_LABELS);
+    const places = logic.placeLabels(ranked, flat, size, logic.MAX_LABELS, cubeNow);
     const used = new Set();
     labelled = [];
     labelBoxes = [];
@@ -445,8 +456,13 @@ function createStage(options) {
     place(0, (90 - logic.RESET_TILT) * DEGREES, current.fit, current.center);
   }
 
+  function setView(saved) {
+    place(saved.azimuth, saved.polar, saved.zoom, saved.target);
+  }
+
+  /* Where the reader is looking from. fit is the starting zoom of the scene on show, so zoom / fit is how far they zoomed. */
   function getView() {
-    return { azimuth: controls.getAzimuthalAngle(), polar: controls.getPolarAngle(), zoom: camera.zoom,
+    return { azimuth: controls.getAzimuthalAngle(), polar: controls.getPolarAngle(), zoom: camera.zoom, fit: current.fit,
       target: { x: controls.target.x, y: controls.target.y, z: controls.target.z } };
   }
 
@@ -500,7 +516,7 @@ function createStage(options) {
   function onPointerDown(event) {
     controls.enabled = !(event.pointerType === "touch" && !drag);
     controls.enableZoom = true;
-    down = { x: event.clientX, y: event.clientY };
+    down = { x: event.clientX, y: event.clientY, view: getView() };
   }
   function onWheel(event) {
     controls.enabled = true;
@@ -508,12 +524,24 @@ function createStage(options) {
   }
   function onClick(event) {
     if (lost || !down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > TAP_SLOP) { return; }
+    // A tap is not a turn: a pointer that moved a little on its way up leaves the view where it was.
+    const now = getView();
+    if (now.azimuth !== down.view.azimuth || now.polar !== down.view.polar) { setView(down.view); }
     const edge = canvas.getBoundingClientRect();
     const x = event.clientX - edge.left, y = event.clientY - edge.top;
     // A label is part of its body: a tap on the words selects what they name.
     const onLabel = labelBoxes.filter((box) => x >= box.left && x <= box.left + box.w && y >= box.top && y <= box.top + box.h)[0];
-    const at = onLabel ? onLabel.at
-      : logic.pickBody(flat.map((body) => (body.shown ? body : { x: -1e6, y: -1e6, r: 0, kind: body.kind })), x, y);
+    let at = -1;
+    if (onLabel) {
+      at = onLabel.at;
+      lastTap = null;
+    } else {
+      // Every body the tap could mean, nearest first. A second tap on the same spot takes the next one.
+      const near = logic.pickBodies(flat.map((body) => (body.shown ? body : { x: -1e6, y: -1e6, r: 0, kind: body.kind })), x, y);
+      const again = lastTap && Math.hypot(x - lastTap.x, y - lastTap.y) <= TAP_SLOP ? near.indexOf(lastTap.at) : -1;
+      at = near.length ? near[(again + 1) % near.length] : -1;
+      lastTap = at === -1 ? null : { x, y, at };
+    }
     const id = at === -1 ? null : Number(current.bodies[at].id);
     // A hit reaches the data only as a kind and a whole number.
     options.onPick(at !== -1 && Number.isSafeInteger(id) ? { kind: current.bodies[at].kind === "p" ? "p" : "m", id } : null);
@@ -542,8 +570,9 @@ function createStage(options) {
   canvas.addEventListener("webglcontextrestored", onRestored);
   controls.addEventListener("change", invalidate);
   document.addEventListener("visibilitychange", onVisible);
+  // Older browsers have no addEventListener on a media query: there the colors stay as they were at load.
   const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-  scheme.addEventListener("change", onScheme);
+  if (scheme.addEventListener) { scheme.addEventListener("change", onScheme); }
   const sizes = new ResizeObserver(() => { if (resize()) { options.onResize(); } });
   sizes.observe(view);
   const sight = new IntersectionObserver((entries) => {
@@ -562,7 +591,7 @@ function createStage(options) {
     canvas.removeEventListener("webglcontextrestored", onRestored);
     controls.removeEventListener("change", invalidate);
     document.removeEventListener("visibilitychange", onVisible);
-    scheme.removeEventListener("change", onScheme);
+    if (scheme.removeEventListener) { scheme.removeEventListener("change", onScheme); }
     sizes.disconnect();
     sight.disconnect();
     controls.dispose();
@@ -579,8 +608,10 @@ function createStage(options) {
 
   return {
     setScene, setMarks, turn, tilt, zoomBy, reset, focusOn, getView, dispose,
-    setView(saved) { place(saved.azimuth, saved.polar, saved.zoom, saved.target); },
+    setView,
     setDrag(on) { drag = on === true; },
+    /* The reader's switch: on, movie titles are placed before cast members' names. */
+    setTitlesFirst(on) { titlesFirst = on === true; invalidate(); },
     /* The size a label with this text will have, in px: {w, h}. */
     measure(text, strong) { const boxed = boxFor(text, strong === true); return { w: boxed.w, h: boxed.h }; },
     size() { return { width: size.width, height: size.height }; },
@@ -602,6 +633,7 @@ function createStage(options) {
           depth: flat[at] ? flat[at].depth : null,
           labelled: labelled.indexOf(body.key) !== -1
         })),
+        cube: cubeNow.points.map((corner) => ({ x: corner.x, y: corner.y })),
         labels: labelBoxes.map((box) => ({ key: current.bodies[box.at].key, left: box.left, top: box.top, w: box.w, h: box.h })),
         lines: current.lines.length
       };

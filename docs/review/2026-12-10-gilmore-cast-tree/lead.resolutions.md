@@ -21,3 +21,8 @@ The builder follows `owner-direction.md` first, then `security.constraints.md`, 
 - 3D hides bodies behind each other and depth carries no data.
 - A canvas that owns gestures can trap phone scroll.
 - Motion costs battery and comparison.
+
+## Added after the first build (2026-12-10): labels
+| # | Topic | Decision (lead) | Won / lost |
+|---|---|---|---|
+| 13 | UX 4.1 ("a label that would overlap is hidden, not shifted") against UX 4.2 ("every cast member is labelled at the Reset view") and owner-direction item 4 (movie titles visible) | First build: 18 of 26 cast members named and 18 of 75 movies titled at 1280 px; 6 and 4 at 390 px. Ruling: labels take the first free of eight positions flush against their body, may cover a sphere that is not theirs (with a halo), never another label or a cube; every cast member named; at least half the movies titled at 1280 px; selecting a cast member titles all their movies. | owner direction and UX 4.2 win; UX 4.1 loses (dissent: shifted labels are harder to pair with their body) |

@@ -13,10 +13,14 @@
  *
  * Chromium is started with its GPU on, because the drawing refuses software rendering; the fallback still
  * comes from a second browser started without it. Chromium cannot start inside a command sandbox.
+ *
+ * A still of a section that the stage sticks out of sideways (the stage is 880 px wide on a wide screen,
+ * the column of text 688) is widened to show the whole stage.
  */
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
+const logic = require("../logic.js");
 
 if (!process.env.PLAYWRIGHT_PATH || process.argv.length < 4) {
   console.error("usage: PLAYWRIGHT_PATH=<folder> node capture.js <url> <output folder> [folder to answer from]");
@@ -79,7 +83,17 @@ async function still(page, name, what, target) {
   if (target === "page") {
     await page.screenshot({ path: file, fullPage: true });
   } else if (target) {
-    await page.locator(target).screenshot({ path: file });
+    // On a wide screen the stage is wider than the column of text and centered on it, so a still of a
+    // section alone would cut the stage at both edges. Such a still is widened to take in the whole stage.
+    const clip = await page.evaluate((selector) => {
+      const box = document.querySelector(selector).getBoundingClientRect(), stage = document.getElementById("stage").getBoundingClientRect();
+      const sticksOut = selector !== "#stage" && stage.width > 0 && stage.top >= box.top - 1 && stage.bottom <= box.bottom + 1 &&
+        (stage.left < box.left || stage.right > box.right);
+      if (!sticksOut) { return null; }
+      const left = Math.min(box.left, stage.left), right = Math.max(box.right, stage.right);
+      return { x: left + window.scrollX, y: box.top + window.scrollY, width: right - left, height: box.height };
+    }, target);
+    if (clip) { await page.screenshot({ path: file, fullPage: true, clip }); } else { await page.locator(target).screenshot({ path: file }); }
   } else {
     await page.screenshot({ path: file });
   }
@@ -94,29 +108,35 @@ const counts = (now) => ({
   lines: now.lines, turn: now.turn, tilt: now.tilt, zoom: now.zoom,
 });
 /* The label rules, measured on what is on screen: the farthest any label sits from its own body's
- * outline, how many lie over a cube that is not theirs, how many overlap another label, and how many
- * bodies show less than a 4 px sliver past a nearer one. */
+ * outline, how many lie over a cube that is not theirs, how many movie titles lie over a movie that is
+ * not theirs (the largest movie's label, which is always shown, is counted apart), how many overlap
+ * another label, and how many bodies show less than a 4 px sliver past a nearer one. A cube is its
+ * six-sided outline in the current view; a movie is a circle. */
 function labelRules(now) {
   const byKey = new Map(now.bodies.map((b) => [b.key, b]));
   const cubes = now.bodies.filter((b) => b.kind === "p");
+  const movies = now.bodies.filter((b) => b.kind === "m");
+  const largest = movies.reduce((a, b) => (a.r > b.r ? a : b), movies[0] || { key: "" }).key;
   const gap = (label, body) => {
-    const dx = Math.max(label.left - body.x, 0, body.x - (label.left + label.w)) / body.rx;
-    const dy = Math.max(label.top - body.y, 0, body.y - (label.top + label.h)) / body.ry;
-    const scaled = Math.hypot(dx, dy);
-    if (scaled < 1) { return -1; }
-    const px = Math.max(label.left, Math.min(body.x, label.left + label.w)) - body.x, py = Math.max(label.top, Math.min(body.y, label.top + label.h)) - body.y;
-    return Math.hypot(px, py) * (1 - 1 / scaled);
+    if (body.kind === "p") { return logic.convexGap(logic.boxCorners(label.left - body.x, label.top - body.y, label.w, label.h), now.cube); }   // 0: touching or over
+    const dx = Math.max(label.left - body.x, 0, body.x - (label.left + label.w)), dy = Math.max(label.top - body.y, 0, body.y - (label.top + label.h));
+    return Math.hypot(dx, dy) - body.r;                                                                                                        // under 0: over
   };
-  let farthest = 0, onCubes = 0, overlaps = 0;
+  let farthest = 0, onCubes = 0, titlesOnMovies = 0, largestOnMovies = 0, overlaps = 0;
   now.labels.forEach((label, i) => {
     const own = byKey.get(label.key);
     farthest = Math.max(farthest, gap(label, own));
-    onCubes += cubes.filter((cube) => cube !== own && gap(label, cube) < 0).length;
+    onCubes += cubes.filter((cube) => cube !== own && gap(label, cube) <= 0).length;
+    if (own.kind === "m") {
+      const over = movies.filter((movie) => movie !== own && gap(label, movie) < 0).length;
+      if (label.key === largest) { largestOnMovies += over; } else { titlesOnMovies += over; }
+    }
     overlaps += now.labels.filter((other, j) => i < j && !(label.left + label.w <= other.left || other.left + other.w <= label.left || label.top + label.h <= other.top || other.top + other.h <= label.top)).length;
   });
   const hidden = now.bodies.filter((b) => now.bodies.some((other) => other !== b && other.depth > b.depth &&
     Math.hypot(b.x - other.x, b.y - other.y) + Math.max(b.rx, b.ry) - Math.max(other.rx, other.ry) < 4)).length;
-  return { labels: now.labels.length, farthestFromOwnBodyPx: Math.round(farthest * 10) / 10, lyingOverACube: onCubes, overlappingAnotherLabel: overlaps, bodiesHidden: hidden };
+  return { labels: now.labels.length, farthestFromOwnBodyPx: Math.round(farthest * 10) / 10, lyingOverACube: onCubes,
+    titlesOverAnotherMovie: titlesOnMovies, largestMovieLabelOverAnotherMovie: largestOnMovies, overlappingAnotherLabel: overlaps, bodiesHidden: hidden };
 }
 const idOf = (page, actor) => page.evaluate((name) => String(window.GILMORE_CAST.people.filter((p) => p.name === name)[0].id), actor);
 async function tapBody(page, key) {
@@ -162,8 +182,14 @@ async function tapBody(page, key) {
     evidence[w].sameLabelsAfterReload = JSON.stringify(first.labels) === JSON.stringify(second.labels);
     evidence[w].camera = first.camera;
     evidence[w].stageBox = await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, height: r.height, width: r.width }; });
-    evidence[w].firstScreen = await page.evaluate(() => Object.fromEntries(["h1", "#bar", "#eps", "#draw-status", ".summary", "#stage", "#drag-switch", "#zoom-in", "#turn-left"]
+    evidence[w].firstScreen = await page.evaluate(() => Object.fromEntries(["h1", "#bar", "#eps", "#draw-status", ".summary", "#stage", "#details", "#drag-switch", "#titles-switch", "#zoom-in", "#turn-left"]
       .map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, [Math.round(r.top), Math.round(r.bottom)]]; })));
+    // The lists at $100 million: the four counts the request named; and no sideways scroll.
+    evidence[w].listCounts = {};
+    for (const actor of ["Melissa McCarthy", "Sean Gunn", "Lauren Graham", "Alexis Bledel"]) {
+      evidence[w].listCounts[actor] = await page.locator("#regular-rows .row", { hasText: actor }).locator(".count").innerText();
+    }
+    evidence[w].sidewaysScroll = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     evidence[w].ariaHidden = await page.evaluate(() => [document.querySelector("#stage canvas").getAttribute("aria-hidden"), document.getElementById("stage-labels").getAttribute("aria-hidden")]);
     // Body positions: none in the 16 px margin, and how many labels overlap each other (none may).
     const edge = await page.locator("#stage-view").boundingBox();
@@ -188,6 +214,18 @@ async function tapBody(page, key) {
         drawnNearest: { "$100 million": nearest(100e6), "$500 million": nearest(500e6), "$2 billion": nearest(2e9) },
         areaPerDollarSpread: (() => { const k = drawn.map((m) => m.diameterPx * m.diameterPx / m.revenue); return (Math.max(...k) - Math.min(...k)) / Math.max(...k); })() };
     });
+
+    // 16. "Show movie titles" on at the starting view: which titles are shown, then off again.
+    const movieTitles = new Map(await page.evaluate(() => window.GILMORE_CAST.movies.map((m) => ["m" + m.id, m.title])));
+    const titledNow = (now) => now.labels.filter((label) => label.key.startsWith("m")).map((label) => movieTitles.get(label.key));
+    await page.locator("#titles-switch").click({ force: true });
+    const withTitles = await settled(page);
+    evidence[w].movieTitlesOn = Object.assign(counts(withTitles), { pressed: await page.locator("#titles-switch").getAttribute("aria-pressed"),
+      rules: labelRules(withTitles), titles: titledNow(withTitles) });
+    evidence[w].movieTitlesOff = { titles: titledNow(first) };
+    await still(page, `16-movie-titles-on-${w}`, "Starting view with Show movie titles on: titles are placed before names", "#stage");
+    await page.locator("#titles-switch").click({ force: true });
+    await settled(page);
 
     // 15. Nothing is drawn while nothing changes.
     const idleBefore = (await inspect(page)).frames;
@@ -220,6 +258,16 @@ async function tapBody(page, key) {
     const picked = await press(page, "reset-view");
     evidence[w].sookieSelected = { herMovies: hers.length, titled: titled(picked), rules: labelRules(picked) };
     await still(page, `07-sookie-selected-${w}`, "Sookie St. James selected at the starting view: her movies are titled first", "#drawing");
+    if (w < 500) {
+      // What a phone shows after the selection: the stage at the top of the screen, her details directly under it.
+      await page.locator("#stage").evaluate((n) => window.scrollTo(0, n.getBoundingClientRect().top + window.scrollY - 8));
+      await settled(page);
+      evidence[w].sookieSelected.screen = await page.evaluate(() => Object.fromEntries(["#stage", "#details-body", "#go-to", "#drag-switch"]
+        .map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, [Math.round(r.top), Math.round(r.bottom)]]; })));
+      evidence[w].sookieSelected.firstLine = (await page.locator("#details-body").innerText()).split("\n")[0];
+      await still(page, `07-sookie-selected-${w}-screen`, "The same on the phone's screen: the stage, and her details directly under it");
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
     await page.locator("#go-to").selectOption(sookie);
     await page.locator("#close-details").click();
     const close = await press(page, "zoom-in", 3);
@@ -370,8 +418,9 @@ async function tapBody(page, key) {
   // 12. When the drawing cannot run: the browser drops it; scripts are off; no hardware WebGL.
   page = await open(browser, PHONE);
   await page.evaluate(() => document.querySelector("#stage canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
-  await page.waitForSelector("#stage-note:not([hidden])");
-  evidence.contextLost = { text: await page.locator("#stage-note-text").innerText(), button: await page.locator("#note-again").innerText() };
+  await page.waitForSelector("#stage-hint.state");
+  evidence.contextLost = { hint: await page.locator("#stage-hint").innerText(), button: await page.locator("#note-again").innerText(),
+    controlsDisabled: await page.evaluate(() => ["drag-switch", "titles-switch", "zoom-in", "zoom-out", "reset-view", "turn-left", "turn-right", "tilt-up", "tilt-down"].filter((id) => document.getElementById(id).disabled).length) };
   await still(page, "12-context-lost-390", "The browser dropped the drawing (forced by this script): the line and Try again", "#drawing");
   await page.locator("#note-again").click();
   await drew(page);
@@ -391,6 +440,30 @@ async function tapBody(page, key) {
   await still(page, "12-no-drawing-390-page", "The same, the whole page", "page");
   await page.context().close();
   await plain.close();
+
+  // "Show more" through every group at the widest choice, with the processor slowed four times: how long
+  // each press holds the page (the click handler, start to finish), then how long a rotation does.
+  const slow = await chromium.launch({ args: GPU_ARGS });
+  page = await open(slow, PHONE, { query: "?bar=25&eps=1" });
+  const throttle = await page.context().newCDPSession(page);
+  await throttle.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  evidence.showMore = { cpuSlowedTimes: 4, query: "?bar=25&eps=1", viewport: "390x844", presses: [] };
+  while (await page.locator("#draw-more").isVisible()) {
+    const label = await page.locator("#draw-more").innerText();
+    const ms = await page.evaluate(() => { const button = document.getElementById("draw-more"); const from = performance.now(); button.click(); return performance.now() - from; });
+    const after = await settled(page);
+    evidence.showMore.presses.push({ label, handlerMs: Math.round(ms), castMembersAfter: after.bodies.filter((b) => b.kind === "p").length, bodiesAfter: after.bodies.length });
+  }
+  await page.evaluate(() => {
+    window.longest = 0;
+    new PerformanceObserver((list) => { list.getEntries().forEach((entry) => { window.longest = Math.max(window.longest, entry.duration); }); }).observe({ entryTypes: ["longtask"] });
+  });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(4000);
+  evidence.showMore.rotationWithEveryGroupShown = { longestTaskMs: Math.round(await page.evaluate(() => window.longest)), bodies: (await settled(page)).bodies.length };
+  await throttle.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await page.context().close();
+  await slow.close();
 
   // The two stills for sharing, at scale 2.
   const sharp = await chromium.launch({ args: GPU_ARGS });
@@ -414,5 +487,12 @@ async function tapBody(page, key) {
     console.log(`${w} px, starting view: ${r.castMembers} cast members (${r.castMembersLabelled} named), ${r.movies} movies (${r.movieTitlesLabelled} titled), ${r.lines} lines; ` +
       `with Sookie St. James selected ${evidence[w].sookieSelected.titled} of her ${evidence[w].sookieSelected.herMovies} movies titled`);
   }
+  for (const w of [390, 1280]) {
+    const on = evidence[w].movieTitlesOn;
+    console.log(`${w} px, Show movie titles on: ${on.movieTitlesLabelled} of ${on.movies} titled, ${on.castMembersLabelled} of ${on.castMembers} named: ${on.titles.join("; ")}`);
+  }
+  console.log(`Show more at ?bar=25&eps=1, processor slowed 4 times, handler ms per press: ${evidence.showMore.presses.map((press) => press.handlerMs).join(", ")}; ` +
+    `rotation with every group shown, longest task ${evidence.showMore.rotationWithEveryGroupShown.longestTaskMs} ms`);
+  console.log(`lists at $100 million: ${Object.entries(evidence[390].listCounts).map(([actor, hits]) => actor + " " + hits).join(", ")}; sideways scroll at 390 px: ${evidence[390].sidewaysScroll}`);
   console.log(`console messages across all pages: ${evidence.consoleMessages}; hosts asked: ${evidence.hostsAsked.join(", ")}`);
 })().catch((error) => { console.error(error); process.exit(1); });

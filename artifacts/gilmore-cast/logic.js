@@ -34,6 +34,8 @@
   var ROOM = 2;                    // how far out a cube's movies stand: their ring's radius squared is this many times the room they take
   var TITLE_ROOM = 6;              // how much further out a cube's movies stand for each movie it has, so their titles have room
   var OPEN_STEPS = [2.4, 2.2, 2, 1.8, 1.6, 1.45, 1.3, 1.15];   // how much further out movies may stand when the stage has room to spare
+  var FILM_TURN = 2.4;             // radians each cube's sphere of movies is turned from the one before, so no two look alike
+  var GRID = 64;                   // px: the side of the coarse squares that neighbours are looked up by
   var SCAN_STEP = 4;               // px, at least, between the places tried when packing the stage
   var SMALLEST_FIT = 0.25;         // the smallest starting zoom the packing will choose on its own
   var LIMIT = 100000;              // no coordinate leaves this range
@@ -95,9 +97,13 @@
     return now - Date.UTC(date.year, date.month - 1, date.day) > EXPIRES_AFTER_DAYS * 86400000;
   }
 
-  /* Lowercase and without accents, so a search typed without the accent still finds the name. */
+  /* Lowercase and without accents, so a search typed without the accent still finds the name.
+   * Four letters carry their mark inside the letter and are mapped by hand: o with a stroke, d with a
+   * stroke, l with a stroke, and the sharp s. */
+  var PLAIN_LETTERS = { "\u00f8": "o", "\u0111": "d", "\u0142": "l", "\u00df": "ss" };
   function fold(text) {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/[\u00f8\u0111\u0142\u00df]/g, function (letter) { return PLAIN_LETTERS[letter]; });
   }
 
   // ------------------------------------------------------------------ model
@@ -236,31 +242,27 @@
    * A cast member with no hit is not drawn (there is nothing to join them to) and is counted in leftOut. */
   function drawingSet(model, options) {
     var query = options.query || "";
-    var inScope = 0;
+    var inScope = 0, guestsLeftOut = 0;
     var entries = [];
     model.people.forEach(function (person) {
       if (person.episodes < options.minEpisodes) { return; }
       inScope += 1;
       var entry = tally(person, options.minRevenue);
-      if (entry.hits.length) { entries.push(entry); }
+      if (entry.hits.length) { entries.push(entry); } else if (!person.regular) { guestsLeftOut += 1; }
     });
     var withHits = entries.length;
 
-    // Each hit, with the cast members in scope who are in it.
+    // Each hit, with how many of the cast members in the episode range are in it.
     var castOf = new Map();
     entries.forEach(function (entry) {
-      entry.hits.forEach(function (credit) {
-        if (!castOf.has(credit.movie.id)) { castOf.set(credit.movie.id, []); }
-        castOf.get(credit.movie.id).push(entry.person.id);
-      });
+      entry.hits.forEach(function (credit) { castOf.set(credit.movie.id, (castOf.get(credit.movie.id) || 0) + 1); });
     });
-    function kept(movie) {
-      return !options.sharedOnly || castOf.get(movie.id).length >= 2;
-    }
 
     var candidates = [];
     entries.forEach(function (entry) {
-      var shown = entry.hits.filter(function (credit) { return kept(credit.movie); });
+      // With the shared-only switch, only movies that could have a second cast member count here;
+      // whether they do is settled below, on the cast members actually drawn.
+      var shown = options.sharedOnly ? entry.hits.filter(function (credit) { return castOf.get(credit.movie.id) >= 2; }) : entry.hits;
       if (!shown.length) { return; }
       candidates.push({ person: entry.person, hits: entry.hits, under: entry.under, named: entry.named, shown: shown, found: false });
     });
@@ -274,31 +276,58 @@
         return item.shown.length > 0;
       });
     }
-    // The cap takes the cast members with the most hits; ties by episodes, then by name so the order never varies.
+    // The cap takes the cast members with the most hits (with the shared-only switch, the most movies that
+    // can be shared); ties by episodes, then by name so the order never varies.
     candidates.sort(function (a, b) {
-      return (b.hits.length - a.hits.length) || (b.person.episodes - a.person.episodes) ||
-        a.person.name.localeCompare(b.person.name, "en") || (a.person.id - b.person.id);
+      return (options.sharedOnly ? b.shown.length - a.shown.length : 0) || (b.hits.length - a.hits.length) ||
+        (b.person.episodes - a.person.episodes) || a.person.name.localeCompare(b.person.name, "en") || (a.person.id - b.person.id);
     });
     var batches = Math.max(1, options.batches || 1);
-    var drawn = candidates.slice(0, BATCH * batches);
+    var within = candidates.slice(0, BATCH * batches);
+    within.forEach(function (item, at) { item.place = at; });
+
+    // Group by group, as the reader would press "Show more": who is drawn, and in which group they
+    // first appear. Without the switch that is simply forty at a time. With it, a cast member is drawn
+    // from the first group in which one of their movies has a second cast member among those shown so
+    // far, so nothing already drawn changes when a group is added, and no movie is ever drawn with one.
+    var groupOf = new Map();
+    var sharedBy = new Map();     // movie id -> cast members within the cap so far
+    for (var group = 0; group * BATCH < within.length; group++) {
+      var upTo = within.slice(0, BATCH * (group + 1));
+      upTo.slice(group * BATCH).forEach(function (item) {
+        item.shown.forEach(function (credit) { sharedBy.set(credit.movie.id, (sharedBy.get(credit.movie.id) || 0) + 1); });
+      });
+      upTo.forEach(function (item) {
+        if (groupOf.has(item.person.id)) { return; }
+        if (!options.sharedOnly || item.shown.some(function (credit) { return sharedBy.get(credit.movie.id) >= 2; })) {
+          groupOf.set(item.person.id, group);
+        }
+      });
+    }
+    var drawn = within.filter(function (item) { return groupOf.has(item.person.id); });
 
     var movies = new Map();     // movie id -> {movie, cast: [{person, order}], batch, found}
     var groups = [];
-    drawn.forEach(function (item, at) {
-      var batch = Math.floor(at / BATCH);
-      item.batch = batch;
-      if (!groups[batch]) { groups[batch] = []; }
-      groups[batch].push(item);
+    drawn.forEach(function (item) {
+      item.batch = groupOf.get(item.person.id);
+      if (options.sharedOnly) { item.shown = item.shown.filter(function (credit) { return sharedBy.get(credit.movie.id) >= 2; }); }
+      if (!groups[item.batch]) { groups[item.batch] = []; }
+      groups[item.batch].push(item);
       item.shown.forEach(function (credit) {
         if (!movies.has(credit.movie.id)) {
-          movies.set(credit.movie.id, { movie: credit.movie, cast: [], batch: batch,
+          movies.set(credit.movie.id, { movie: credit.movie, cast: [], places: [],
             found: query !== "" && titleMatches(credit.movie, query) });
         }
         movies.get(credit.movie.id).cast.push({ person: item.person, order: credit.order });
+        movies.get(credit.movie.id).places.push(item.place);
       });
     });
     var movieList = Array.from(movies.values());
     movieList.forEach(function (item) {
+      // The group a movie first appears in: with its first cast member, or with the switch, its second.
+      item.places.sort(function (a, b) { return a - b; });
+      item.batch = Math.floor(item.places[options.sharedOnly ? 1 : 0] / BATCH);
+      delete item.places;
       item.cast.sort(function (a, b) {
         return (b.person.regular - a.person.regular) ||
           ((a.order === null) - (b.order === null)) || (a.order - b.order) || (a.person.id - b.person.id);
@@ -311,21 +340,35 @@
       if (item.cast.length >= 2) { shared += 1; }
     });
 
-    // The one movie the request named, when it is under the setting: drawn hollow beside its first cast member, no line.
+    // The one movie the request named, when it earned under the amount: drawn hollow beside its first cast member, no line.
     var hollow = [];
     drawn.forEach(function (item) {
       if (item.named && !hollow.length) { hollow.push({ movie: item.named.movie, person: item.person, order: item.named.order }); }
     });
 
+    var filled = [];
+    groups.forEach(function (members) { if (members) { filled.push(members); } });
+    filled.forEach(function (members, at) { members.forEach(function (item) { item.batch = at; }); });
+    var numbering = new Map();
+    groups.forEach(function (members, at) { if (members) { numbering.set(at, numbering.size); } });
+    movieList.forEach(function (item) {
+      // A group left empty by the switch is skipped, so groups stay numbered 0, 1, 2 with no gaps.
+      var at = item.batch;
+      while (at > 0 && !numbering.has(at)) { at -= 1; }
+      item.batch = numbering.has(at) ? numbering.get(at) : 0;
+    });
+
     return {
       people: drawn,
-      groups: groups.map(function (group) { return ringOrder(group, movieList); }),
+      groups: filled.map(function (members) { return ringOrder(members, movieList); }),
       movies: movieList,
       movieById: movies,
       hollow: hollow,
-      total: candidates.length,        // cast members who could be drawn at these settings and this search
-      beforeSearch: beforeSearch,      // the same without the search
-      leftOut: inScope - withHits,     // cast members in the episode range with no hit at this setting
+      total: candidates.length,        // cast members who could be drawn at these choices and this search
+      within: within.length,           // how many of them the cap has reached so far
+      beforeSearch: beforeSearch,      // the same total without the search
+      leftOut: inScope - withHits,     // cast members in the episode range with no hit at this amount
+      guestsLeftOut: guestsLeftOut,    // how many of those are guests (the lists do not show guests with no hits)
       lines: lines,
       shared: shared
     };
@@ -437,22 +480,69 @@
     return { x: view.width / 2 + right * view.zoom, y: view.height / 2 - up * view.zoom, depth: toward };
   }
 
-  /* How far a cube reaches on screen from its center, across and up, for a view turned by azimuth and
-   * tilted by tilt (radians), at zoom 1. half is half its side. Labels sit flush against this outline. */
-  function cubeExtent(half, azimuth, tilt) {
+  /* A cube's outline on screen for a view turned by azimuth and tilted by tilt (radians), at zoom 1:
+   * the corners of the six-sided shape it shows, as offsets from its center in px (y grows downward),
+   * and how far that shape reaches across (rx) and up (ry). half is half the cube's side. Every cube is
+   * turned the same way, so every cube on screen has this one outline. */
+  function cubeOutline(half, azimuth, tilt) {
     var turn = CUBE_TURN * Math.PI / 180;
     var sinA = Math.sin(azimuth), cosA = Math.cos(azimuth), sinT = Math.sin(tilt), cosT = Math.cos(tilt);
-    var rx = 0, ry = 0;
+    var corners = [];
     [-1, 1].forEach(function (i) {
       [-1, 1].forEach(function (j) {
         [-1, 1].forEach(function (k) {
           var dx = half * (i * Math.cos(turn) + k * Math.sin(turn)), dy = half * j, dz = half * (-i * Math.sin(turn) + k * Math.cos(turn));
-          rx = Math.max(rx, Math.abs(dx * cosA - dz * sinA));
-          ry = Math.max(ry, Math.abs(-dx * sinT * sinA + dy * cosT - dz * sinT * cosA));
+          corners.push({ x: dx * cosA - dz * sinA, y: -(-dx * sinT * sinA + dy * cosT - dz * sinT * cosA) });
         });
       });
     });
-    return { rx: rx, ry: ry };
+    // The convex hull of the eight corners (two of them fall inside it).
+    corners.sort(function (p, q) { return (p.x - q.x) || (p.y - q.y); });
+    var cross = function (o, p, q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
+    var lower = [], upper = [];
+    corners.forEach(function (point) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 1e-12) { lower.pop(); }
+      lower.push(point);
+    });
+    corners.slice().reverse().forEach(function (point) {
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 1e-12) { upper.pop(); }
+      upper.push(point);
+    });
+    var points = lower.slice(0, -1).concat(upper.slice(0, -1));
+    var rx = 0, ry = 0;
+    points.forEach(function (point) { rx = Math.max(rx, Math.abs(point.x)); ry = Math.max(ry, Math.abs(point.y)); });
+    return { rx: rx, ry: ry, points: points };
+  }
+
+  /* The distance between two convex shapes given by their corners in order; 0 when they touch or overlap. */
+  function convexGap(a, b) {
+    var separated = [a, b].some(function (shape) {
+      return shape.some(function (point, at) {
+        var next = shape[(at + 1) % shape.length];
+        var nx = next.y - point.y, ny = point.x - next.x;          // across this side
+        var lowA = Infinity, highA = -Infinity, lowB = Infinity, highB = -Infinity;
+        a.forEach(function (corner) { var along = corner.x * nx + corner.y * ny; lowA = Math.min(lowA, along); highA = Math.max(highA, along); });
+        b.forEach(function (corner) { var along = corner.x * nx + corner.y * ny; lowB = Math.min(lowB, along); highB = Math.max(highB, along); });
+        return highA < lowB || highB < lowA;
+      });
+    });
+    if (!separated) { return 0; }
+    var nearest = Infinity;
+    [[a, b], [b, a]].forEach(function (pair) {
+      pair[0].forEach(function (corner) {
+        pair[1].forEach(function (point, at) {
+          var next = pair[1][(at + 1) % pair[1].length];
+          var ex = next.x - point.x, ey = next.y - point.y;
+          var along = Math.max(0, Math.min(1, ((corner.x - point.x) * ex + (corner.y - point.y) * ey) / (ex * ex + ey * ey || 1)));
+          nearest = Math.min(nearest, Math.hypot(corner.x - point.x - ex * along, corner.y - point.y - ey * along));
+        });
+      });
+    });
+    return nearest;
+  }
+
+  function boxCorners(left, top, w, h) {
+    return [{ x: left, y: top }, { x: left + w, y: top }, { x: left + w, y: top + h }, { x: left, y: top + h }];
   }
 
   /* Which of the eight places faces the way (dx, dy) points on screen (dy grows downward): the place
@@ -462,21 +552,45 @@
     return [0, 4, 2, 5, 1, 7, 3, 6][(eighth + 8) % 8];
   }
 
-  /* The eight places a label of size w by h may take, each touching its body (center x, y; reaching
-   * rx across and ry up): after it, before it, below, above, then the four corners. */
-  function flushPlaces(x, y, rx, ry, w, h) {
-    var across = rx + LABEL_GAP, up = ry + LABEL_GAP;
-    var cornerX = across * Math.SQRT1_2, cornerY = up * Math.SQRT1_2;
-    return [
-      { side: "after", left: x + across, top: y - h / 2 },
-      { side: "before", left: x - across - w, top: y - h / 2 },
-      { side: "below", left: x - w / 2, top: y + up },
-      { side: "above", left: x - w / 2, top: y - up - h },
-      { side: "after", left: x + cornerX, top: y + cornerY },
-      { side: "before", left: x - cornerX - w, top: y + cornerY },
-      { side: "after", left: x + cornerX, top: y - cornerY - h },
-      { side: "before", left: x - cornerX - w, top: y - cornerY - h }
+  /* The eight places a label of size w by h may take around a body, each LABEL_GAP px from the body's
+   * outline: after it, before it, below, above, then the four corners. Given as the offset of the
+   * label's top left corner from the body's center. shape: {rx, ry} for a movie (round, with radius rx)
+   * or a cube's outline from cubeOutline(), for which each place is found by sliding the label out from
+   * the center until it stands that far from the six-sided shape. */
+  function placeOffsets(shape, w, h) {
+    var sides = ["after", "before", "below", "above", "after", "before", "after", "before"];
+    var slant = Math.SQRT1_2;
+    // For a slide of t px from the center, where the label's top left corner is.
+    var at = [
+      function (t) { return { dx: t, dy: -h / 2 }; },
+      function (t) { return { dx: -t - w, dy: -h / 2 }; },
+      function (t) { return { dx: -w / 2, dy: t }; },
+      function (t) { return { dx: -w / 2, dy: -t - h }; },
+      function (t) { return { dx: t * slant, dy: t * slant }; },
+      function (t) { return { dx: -t * slant - w, dy: t * slant }; },
+      function (t) { return { dx: t * slant, dy: -t * slant - h }; },
+      function (t) { return { dx: -t * slant - w, dy: -t * slant - h }; }
     ];
+    return at.map(function (corner, place) {
+      var slide;
+      if (!shape.points) {
+        slide = shape.rx + LABEL_GAP;
+      } else {
+        var near = 0, far = shape.rx + shape.ry + LABEL_GAP + 4;
+        for (var halving = 0; halving < 16; halving++) {
+          var middle = (near + far) / 2;
+          var spot = corner(middle);
+          if (convexGap(boxCorners(spot.dx, spot.dy, w, h), shape.points) >= LABEL_GAP) { far = middle; } else { near = middle; }
+        }
+        slide = far;
+      }
+      var found = corner(slide);
+      return { side: sides[place], dx: found.dx, dy: found.dy };
+    });
+  }
+
+  function flushPlaces(x, y, shape, w, h) {
+    return placeOffsets(shape, w, h).map(function (place) { return { side: place.side, left: x + place.dx, top: y + place.dy }; });
   }
 
   function resetView(layout, stage) {
@@ -519,19 +633,48 @@
    * between them; with three or more, in the middle of them.
    *
    * nameBox(person id), optional, gives the size in px of that cast member's name: with it, the first
-   * group is packed so every name has its place after its cube at the starting view.
+   * group is packed so every name has its place beside its cube at the starting view.
+   * earlier, optional, is the layout this one grows from (the same choices with fewer groups shown).
+   * leadBox, optional, is the size in px of the label of the largest movie on show ({w, h}); it gets a
+   * place kept clear beside that movie, as each name does beside its cube.
    *
    * Returns {bodies, lines, fit, center, rMax}. fit is the zoom at which everything is inside the stage
    * with the margin, never over 1, so a movie is never drawn bigger than its size at the starting scale. */
-  function layoutScene(set, stage, maxRevenue, nameBox) {
+  function layoutScene(set, stage, maxRevenue, nameBox, earlier, leadBox) {
     var width = clamp(stage.width, 200, 4000), height = clamp(stage.height, 200, 4000);
     var size = sizesFor(width);
     var cubeHalf = size.cube / 2;
     var cubeReach = cubeHalf * 1.5;
     var tilt = RESET_TILT * Math.PI / 180;
-    var bodies = [];
-    var byKey = new Map();
     var lines = [];
+
+    // What each group is made of, as text: the groups of an earlier layout are kept as they are when
+    // they are the same cast members with the same movies on the same stage, and only what was added
+    // is laid out ("Show more" never moves what is drawn, so there is nothing to work out again).
+    var made = set.groups.map(function (group, groupAt) {
+      return group.map(function (item) { return item.person.id; }).join(",") + "|" +
+        set.movies.filter(function (item) { return item.batch === groupAt; }).map(function (item) { return item.movie.id; }).join(",") + "|" +
+        set.hollow.map(function (item) { return item.movie.id + "@" + item.person.id; }).join(",");
+    });
+    var kept = earlier && earlier.resume;
+    if (kept && !(kept.width === width && kept.height === height && kept.made.length <= made.length &&
+        kept.made.every(function (text, groupAt) { return text === made[groupAt]; }))) { kept = null; }
+    var state = kept || {
+      width: width, height: height, made: [],
+      bodies: [], byKey: new Map(),
+      packed: [],            // what is placed so far, in px at the first group's scale: {x, y, r, tag, cube, n}
+      packedDiscs: new Map(),    // the same discs by where they are, so a place is checked against its neighbours only
+      tagged: [],            // those of them that carry a name box
+      reached: 0,            // how far out the search has gone
+      scale: 1,              // the first group's starting zoom: px per unit
+      spheres: [],           // every cube with the reach of its own movies, in units
+      placedMovies: new Set(),
+      nameRoom: [],          // where the first group's names go at the starting view, in units: {left, right, top, bottom}
+      seen: [],              // each body as it looks at the starting view, at full size: {x, y, depth, r}
+      seenAt: new Map()      // the same by where they are, so a body is checked against its neighbours only
+    };
+    var groupsKept = state.made.length;
+    var bodies = state.bodies, byKey = state.byKey;
 
     function add(kind, id, at, r, hollow) {
       var body = {
@@ -544,16 +687,16 @@
       };
       bodies.push(body);
       byKey.set(body.key, body);
+      see(body);
       return body;
     }
     function radiusOf(movie) { return movieRadius(movie.revenue, maxRevenue, size.rMax); }
 
     // Packing: each cast member with the reach of their own movies is a disc on the stage at the
-    // starting view, and (first group) their name is a box after the cube. Discs never overlap discs;
+    // starting view, and (first group) their name is a box beside the cube. Discs never overlap discs;
     // name boxes never overlap name boxes or cubes. A name may lie over another cast member's movies.
-    var packed = [];           // what is placed so far, in px at the first group's scale: {x, y, r, tag, cube, n}
-    var scale = 1;             // the first group's starting zoom: px per unit
-    var spheres = [];          // every cube with the reach of its own movies, in units
+    var packed = state.packed, packedDiscs = state.packedDiscs, tagged = state.tagged, spheres = state.spheres;
+    var reached = state.reached, scale = state.scale;
     var wider = clamp(Math.sqrt(width / height), 0.7, 1.5);
     var scanStep = Math.max(SCAN_STEP, Math.min(width, height) / 90);    // px between the places tried
     /* The n-th place to try: outward from the middle of the stage, evenly spread, stretched to the stage's shape. */
@@ -564,95 +707,165 @@
     function overlap(a, b) {
       return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     }
-    function discClashes(one, list) {
-      for (var k = 0; k < list.length; k++) {
-        if (Math.hypot(one.x - list[k].x, one.y - list[k].y) < one.r + list[k].r) { return true; }
+    /* Every square of a coarse grid that a box touches; visit returning true stops the walk. */
+    function squares(left, top, right, bottom, visit) {
+      for (var row = Math.floor(top / GRID); row <= Math.floor(bottom / GRID); row++) {
+        for (var column = Math.floor(left / GRID); column <= Math.floor(right / GRID); column++) {
+          if (visit((row + 8192) * 16384 + column + 8192) === true) { return true; }
+        }
       }
       return false;
     }
+    function keepDisc(discs, one) {
+      squares(one.x - one.r, one.y - one.r, one.x + one.r, one.y + one.r, function (square) {
+        if (!discs.has(square)) { discs.set(square, []); }
+        discs.get(square).push(one);
+      });
+    }
+    function discClashes(one, discs) {
+      return squares(one.x - one.r, one.y - one.r, one.x + one.r, one.y + one.r, function (square) {
+        var here = discs.get(square);
+        if (!here) { return false; }
+        for (var k = 0; k < here.length; k++) {
+          if (Math.hypot(one.x - here[k].x, one.y - here[k].y) < one.r + here[k].r) { return true; }
+        }
+        return false;
+      });
+    }
+    /* A place's label boxes: its name's, and (one cast member only) the box kept for the largest movie's label. */
+    function boxesOf(one) {
+      return one.also ? [one.tag, one.also] : (one.tag ? [one.tag] : []);
+    }
     function nameClashes(one, list) {
+      var mine = boxesOf(one);
       for (var k = 0; k < list.length; k++) {
-        var other = list[k];
-        if (one.tag && ((other.tag && overlap(one.tag, other.tag)) || overlap(one.tag, other.cube))) { return true; }
-        if (other.tag && overlap(one.cube, other.tag)) { return true; }
+        var other = list[k], theirs = boxesOf(other);
+        for (var m = 0; m < mine.length; m++) {
+          if (overlap(mine[m], other.cube)) { return true; }
+          for (var t = 0; t < theirs.length; t++) { if (overlap(mine[m], theirs[t])) { return true; } }
+        }
+        for (var u = 0; u < theirs.length; u++) { if (overlap(one.cube, theirs[u])) { return true; } }
       }
       return false;
     }
     /* Places a group at zoom f, each at the first free place outward from `from`. inside: everything
-     * must be within the stage (bodies within the margin). Returns the places in px, or null if one has no room. */
-    function pack(systems, names, f, inside, from) {
-      var edge = cubeExtent(cubeHalf * f, 0, tilt);
+     * must be within the stage (bodies within the margin). lead, optional: {at, count, r, w, h}, the cast
+     * member whose movie is the largest on show, and the size of that movie's label, which gets a place
+     * kept clear like a name. Returns the places in px, or null if one has no room. */
+    function pack(systems, names, f, inside, from, lead) {
+      var edge = cubeOutline(cubeHalf * f, 0, tilt);
       if (inside) {
         // Cheap first: more disc, or more name, than the stage has room for cannot fit however it is arranged.
-        var discs = 0, tags = 0;
+        var discArea = 0, tagArea = 0;
         systems.forEach(function (system, at) {
-          discs += Math.PI * Math.pow(system.reach * f + GAP, 2);
-          if (names[at]) { tags += (names[at].w + 6) * (names[at].h + 6); }
+          discArea += Math.PI * Math.pow(system.reach * f + GAP, 2);
+          if (names[at]) { tagArea += (names[at].w + 6) * (names[at].h + 6); }
         });
-        if (discs > 0.9 * (width - 2 * MARGIN) * (height - 2 * MARGIN) || tags > 0.9 * width * height) { return null; }
+        if (discArea > 0.9 * (width - 2 * MARGIN) * (height - 2 * MARGIN) || tagArea > 0.9 * width * height) { return null; }
       }
-      var done = [];
+      var done = [], doneDiscs = new Map();
       var last = Math.pow(0.8 * Math.max(width, height) / scanStep, 2) * (inside ? 1 : 200);   // inside: far enough to reach the stage's corners
       for (var i = 0; i < systems.length; i++) {
         var r = systems[i].reach * f + GAP, name = names[i], found = null;
+        // The eight places the name could take beside this cube: the same wherever the cube goes.
+        var sides = name ? placeOffsets(edge, name.w, name.h) : null;
+        // And, for the cast member with the largest movie, where that movie will sit and the places for its label.
+        var biggest = lead && lead.at === i && name ? onSphere(0, lead.count, systems[i].ring, i * FILM_TURN) : null;
+        var leadSides = biggest ? placeOffsets({ rx: lead.r * f, ry: lead.r * f }, lead.w, lead.h) : null;
         for (var n = from; n < last && !found; n++) {
           var at = spotAt(n);
           if (inside && (at.x - r + GAP < MARGIN || at.x + r - GAP > width - MARGIN || at.y - r + GAP < MARGIN || at.y + r - GAP > height - MARGIN)) { continue; }
           var one = { x: at.x, y: at.y, r: r, n: n, tag: null, side: 0,
             cube: { left: at.x - edge.rx - 1, right: at.x + edge.rx + 1, top: at.y - edge.ry - 1, bottom: at.y + edge.ry + 1 } };
-          if (discClashes(one, packed) || discClashes(one, done)) { continue; }
+          if (discClashes(one, packedDiscs) || discClashes(one, doneDiscs)) { continue; }
           if (!name) {
-            if (!nameClashes(one, packed) && !nameClashes(one, done)) { found = one; }
+            if (!nameClashes(one, tagged)) { found = one; }
             continue;
           }
-          // The name goes in the first of the eight places beside the cube that is free here, with room kept around it.
-          var sides = flushPlaces(at.x, at.y, edge.rx, edge.ry, name.w, name.h);
+          // The name goes in the first of the eight places that is free here, with room kept around it.
           for (var side = 0; side < sides.length && !found; side++) {
-            var place = sides[side];
-            if (inside && (place.left < 3 || place.left + name.w > width - 3 || place.top < 3 || place.top + name.h > height - 3)) { continue; }
-            one.tag = { left: place.left - 3, right: place.left + name.w + 3, top: place.top - 3, bottom: place.top + name.h + 3 };
+            var left = at.x + sides[side].dx, top = at.y + sides[side].dy;
+            if (inside && (left < 3 || left + name.w > width - 3 || top < 3 || top + name.h > height - 3)) { continue; }
+            one.tag = { left: left - 3, right: left + name.w + 3, top: top - 3, bottom: top + name.h + 3 };
             one.side = side;
-            if (!nameClashes(one, packed) && !nameClashes(one, done)) { found = one; }
+            one.also = null;
+            if (nameClashes(one, tagged) || nameClashes(one, done)) { continue; }
+            if (!biggest) { found = one; continue; }
+            var movieX = at.x + biggest.x * f, movieY = at.y - (biggest.y * cosTilt - biggest.z * sinTilt) * f;
+            for (var leadSide = 0; leadSide < leadSides.length && !found; leadSide++) {
+              var leadLeft = movieX + leadSides[leadSide].dx, leadTop = movieY + leadSides[leadSide].dy;
+              if (inside && (leadLeft < 3 || leadLeft + lead.w > width - 3 || leadTop < 3 || leadTop + lead.h > height - 3)) { continue; }
+              one.also = { left: leadLeft - 3, right: leadLeft + lead.w + 3, top: leadTop - 3, bottom: leadTop + lead.h + 3 };
+              one.leadSide = leadSide;
+              if (!overlap(one.also, one.tag) && !overlap(one.also, one.cube) && !nameClashes(one, tagged) && !nameClashes(one, done)) { found = one; }
+            }
+            if (!found) { one.also = null; }
           }
         }
         if (!found) { return null; }
         done.push(found);
+        keepDisc(doneDiscs, found);
       }
       return done;
     }
     /* The largest zoom, 1 at most and in steps of a twentieth, at which a group fits inside the stage;
      * null if it does not fit even at the smallest. */
-    function largestFit(systems, names) {
+    function largestFit(systems, names, lead) {
       for (var twentieths = 20; twentieths >= SMALLEST_FIT * 20; twentieths--) {
-        var places = pack(systems, names, twentieths / 20, true, 0);
+        var places = pack(systems, names, twentieths / 20, true, 0, lead);
         if (places) { return { f: twentieths / 20, places: places }; }
       }
       return null;
     }
 
-    var placedMovies = new Set();
-    var flatView = { azimuth: 0, tilt: tilt, zoom: 1, center: { x: 0, y: 0, z: 0 }, width: 0, height: 0 };
+    var placedMovies = state.placedMovies;
 
-    var nameRoom = [];         // where the first group's names go at the starting view, in units: {left, right, top, bottom}
+    var nameRoom = state.nameRoom, seen = state.seen, seenAt = state.seenAt;
+    var sinTilt = Math.sin(tilt), cosTilt = Math.cos(tilt);
+    function look(body) {     // project(flatView, body), without working out the angles again each time
+      return { x: body.x, y: -(body.y * cosTilt - body.z * sinTilt), depth: body.y * sinTilt + body.z * cosTilt, r: reach(body) };
+    }
+    function see(body) {
+      var one = look(body);
+      seen[body.index] = one;
+      squares(one.x - one.r, one.y - one.r, one.x + one.r, one.y + one.r, function (square) {
+        if (!seenAt.has(square)) { seenAt.set(square, []); }
+        seenAt.get(square).push(body.index);
+      });
+    }
+    function unsee(body) {
+      var one = seen[body.index];
+      squares(one.x - one.r, one.y - one.r, one.x + one.r, one.y + one.r, function (square) {
+        var here = seenAt.get(square);
+        here.splice(here.indexOf(body.index), 1);
+      });
+    }
 
     /* True when, at the starting view, less than a sliver of `body` shows past a nearer body, or
-     * `body` leaves less than a sliver of a farther one; with underNames, also when it sits under a name. */
+     * `body` leaves less than a sliver of a farther one; with underNames, also when it sits under a name.
+     * Reads the body where it is now; the others where they were last seen. */
     function covers(body, underNames) {
-      var at = project(flatView, body), r = reach(body);
+      var at = look(body), r = at.r;
       var sliver = 4.5 / scale;          // 4 px and a little at the starting zoom
       if (underNames && nameRoom.some(function (room) {
         var dx = Math.max(room.left - at.x, 0, at.x - room.right), dy = Math.max(room.top - at.y, 0, at.y - room.bottom);
         return dx * dx + dy * dy < r * r;
       })) { return true; }
-      return bodies.some(function (other) {
-        if (other === body) { return false; }
-        var there = project(flatView, other);
-        var apart = Math.hypot(at.x - there.x, at.y - there.y);
-        return there.depth > at.depth ? apart + r - reach(other) < sliver : apart + reach(other) - r < sliver;
+      return squares(at.x - r - sliver, at.y - r - sliver, at.x + r + sliver, at.y + r + sliver, function (square) {
+        var here = seenAt.get(square);
+        if (!here) { return false; }
+        for (var k = 0; k < here.length; k++) {
+          if (here[k] === body.index) { continue; }
+          var there = seen[here[k]];
+          var apart = Math.hypot(at.x - there.x, at.y - there.y);
+          if (there.depth > at.depth ? apart + r - there.r < sliver : apart + there.r - r < sliver) { return true; }
+        }
+        return false;
       });
     }
 
     set.groups.forEach(function (group, groupAt) {
+      if (groupAt < groupsKept) { return; }       // already laid out, and unchanged
       var ids = new Map();
       group.forEach(function (item, at) { ids.set(item.person.id, at); });
 
@@ -712,15 +925,24 @@
       var places;
       if (groupAt === 0) {
         var names = typeof nameBox === "function" ? group.map(function (item) { return nameBox(item.person.id); }) : noNames;
-        var fitted = largestFit(systems, names);
-        if (fitted) { fitted.named = true; } else { fitted = largestFit(systems, noNames); }
+        // The largest movie on show, when it sits around one cube of this group: its label gets a place of its own.
+        var lead = null;
+        if (leadBox && set.movies.length) {
+          around.forEach(function (own, at) {
+            if (own.some(function (film) { return !film.hollow && film.movie.id === set.movies[0].movie.id; })) {
+              lead = { at: at, count: own.length, r: radiusOf(set.movies[0].movie), w: leadBox.w, h: leadBox.h };
+            }
+          });
+        }
+        var fitted = largestFit(systems, names, lead);
+        if (fitted) { fitted.named = true; } else { fitted = largestFit(systems, noNames, null); }
         if (fitted && fitted.f === 1) {
           // Room to spare at full size: the movies stand as far out from their cubes as still fits,
           // with room for their titles if that fits too. This fills the stage instead of leaving its edges empty.
           [true, false].some(function (titles) {
             return OPEN_STEPS.concat(titles ? [1] : []).some(function (open) {
               var wider = systemsFor(open, titles);
-              var roomy = pack(wider, fitted.named ? names : noNames, 1, true, 0);
+              var roomy = pack(wider, fitted.named ? names : noNames, 1, true, 0, fitted.named ? lead : null);
               if (!roomy) { return false; }
               systems = wider;
               fitted.places = roomy;
@@ -736,16 +958,18 @@
           places = pack(systems, noNames, scale, false, 0);
         }
       } else {
-        var reached = packed.reduce(function (most, one) { return Math.max(most, one.n); }, 0);
         places = pack(systems, noNames, scale, false, Math.floor(reached * 0.85));     // outside what is there, not searching through it again
       }
       var depth = 0.4 * Math.min(width, height) / scale;      // how far the middle of the drawing stands toward the reader
       var spots = places.map(function (one, at) {
         packed.push(one);
-        if (one.tag) {
-          nameRoom.push({ left: (one.tag.left - width / 2) / scale, right: (one.tag.right - width / 2) / scale,
-            top: (one.tag.top - height / 2) / scale, bottom: (one.tag.bottom - height / 2) / scale });
-        }
+        keepDisc(packedDiscs, one);
+        if (one.tag) { tagged.push(one); }       // (the box kept for the largest movie's label goes with its cast member's)
+        reached = Math.max(reached, one.n);
+        boxesOf(one).forEach(function (box) {
+          nameRoom.push({ left: (box.left - width / 2) / scale, right: (box.right - width / 2) / scale,
+            top: (box.top - height / 2) / scale, bottom: (box.bottom - height / 2) / scale });
+        });
         var across = (one.x - width / 2) / scale, up = (height / 2 - one.y) / scale;
         var out = Math.min(3, Math.pow((one.x - width / 2) / (width / 2), 2) + Math.pow((one.y - height / 2) / (height / 2), 2));
         var z = depth * (0.5 - out);                           // a dome: the middle nearest, the rim furthest
@@ -760,15 +984,20 @@
         cube.nameAt = places[at].side;
         var own = around[at].slice().sort(function (a, b) { return (b.r - a.r) || (a.movie.id - b.movie.id); });
         own.forEach(function (film, k) {
-          var offset = onSphere(k, own.length, systems[at].ring, at * 2.4);
+          var offset = onSphere(k, own.length, systems[at].ring, at * FILM_TURN);
           var body = add("m", film.movie.id, { x: spots[at].x + offset.x, y: spots[at].y + offset.y, z: spots[at].z + offset.z },
             film.r, film.hollow);
           body.home = cube.index;
-          movable.push({ body: body, spot: spots[at], offset: offset });
+          if (k === 0 && places[at].also) {
+            body.nameAt = places[at].leadSide;      // the largest movie: it stays put, beside the place kept for its label
+          } else {
+            movable.push({ body: body, spot: spots[at], offset: offset });
+          }
         });
       });
 
       // Movies with two or more cast members: on the line between two, in the middle of more.
+      var onLines = [];          // those on a line between two cubes: {body, from, to, share}
       between.forEach(function (items) {
         items.sort(function (a, b) { return (b.movie.revenue - a.movie.revenue) || (a.movie.id - b.movie.id); });
         var cubes = items[0].anchors.map(function (id) { return byKey.get("p" + id); });
@@ -783,7 +1012,8 @@
             cubes.forEach(function (cube) { at.x += cube.x / cubes.length; at.y += cube.y / cubes.length; at.z += cube.z / cubes.length; });
             at.y += (k - (items.length - 1) / 2) * (2 * radiusOf(item.movie) + GAP);
           }
-          add("m", item.movie.id, at, radiusOf(item.movie), false);
+          var shared = add("m", item.movie.id, at, radiusOf(item.movie), false);
+          if (cubes.length === 2) { onLines.push({ body: shared, from: cubes[0], to: cubes[1], share: (k + 1) / (items.length + 1) }); }
         });
       });
 
@@ -796,20 +1026,42 @@
         movable.forEach(function (film) {
           if (!covers(film.body, true)) { return; }
           var home = { x: film.body.x, z: film.body.z };
+          unsee(film.body);
           for (var strict = 1; strict >= 0; strict--) {
-            if (strict === 0 && !covers(film.body, false)) { return; }
-            for (var twelfth = 1; twelfth < 12; twelfth++) {
+            if (strict === 0 && !covers(film.body, false)) { break; }
+            var settled = false;
+            for (var twelfth = 1; twelfth < 12 && !settled; twelfth++) {
               var spin = twelfth * Math.PI / 6;
               film.body.x = clamp(film.spot.x + film.offset.x * Math.cos(spin) + film.offset.z * Math.sin(spin), -LIMIT, LIMIT);
               film.body.z = clamp(film.spot.z - film.offset.x * Math.sin(spin) + film.offset.z * Math.cos(spin), -LIMIT, LIMIT);
-              if (!covers(film.body, strict === 1)) { moved = true; return; }
+              settled = !covers(film.body, strict === 1);
             }
+            if (settled) { moved = true; break; }
             film.body.x = home.x;
             film.body.z = home.z;
           }
+          see(film.body);
         });
         if (!moved) { break; }
       }
+      // A movie on the line between two cubes can hide behind one on another line that crosses it at the
+      // starting view: it slides along its own line, a tenth at a time, to where it shows.
+      onLines.forEach(function (film) {
+        if (!covers(film.body, false)) { return; }
+        var home = { x: film.body.x, y: film.body.y, z: film.body.z };
+        unsee(film.body);
+        var settled = false;
+        [0.1, -0.1, 0.2, -0.2, 0.3, -0.3].forEach(function (slide) {
+          var share = film.share + slide;
+          if (settled || share < 0.15 || share > 0.85) { return; }
+          ["x", "y", "z"].forEach(function (axis) {
+            film.body[axis] = clamp(film.from[axis] + (film.to[axis] - film.from[axis]) * share, -LIMIT, LIMIT);
+          });
+          settled = !covers(film.body, false);
+        });
+        if (!settled) { film.body.x = home.x; film.body.y = home.y; film.body.z = home.z; }
+        see(film.body);
+      });
     });
 
     // Lines: each drawn movie to each drawn cast member in it. A hollow movie has none.
@@ -826,7 +1078,13 @@
     spheres.forEach(function (one) {
       fit = Math.min(fit, (width / 2 - MARGIN) / (Math.abs(one.across) + one.reach), (height / 2 - MARGIN) / (Math.abs(one.up) + one.reach));
     });
-    return { bodies: bodies, lines: lines, fit: clamp(fit, 0.01, 1), center: { x: 0, y: 0, z: 0 }, rMax: size.rMax };
+    state.made = made;
+    state.reached = reached;
+    state.scale = scale;
+    var layout = { bodies: bodies, lines: lines, fit: clamp(fit, 0.01, 1), center: { x: 0, y: 0, z: 0 }, rMax: size.rMax };
+    // Carried for the next call and for nothing else: not listed with the layout's own fields.
+    Object.defineProperty(layout, "resume", { value: state, enumerable: false });
+    return layout;
   }
 
   // ------------------------------------------------------------------ the drawing: labels and taps
@@ -853,44 +1111,48 @@
   }
 
   /* Chooses where labels go. candidates come in priority order, each {self, x, y, rx, ry, w, h, first, prefer,
-   * folded}: the body's center and how far it reaches on screen across and up, the label's size, and
-   * optionally its size folded onto two lines ({w, h}), used when it has no good place on one. bodies is
-   * everything on screen, [{x, y, rx, ry, kind, shown}]; a candidate's `self` is its own index there.
+   * folded, always}: the body's center and how far it reaches on screen, the label's size, and optionally its
+   * size folded onto two lines ({w, h}), used when it has no good place on one. bodies is everything on
+   * screen, [{x, y, rx, ry, kind, shown}]; a candidate's `self` is its own index there. cube is the one
+   * outline every cube has in this view (cubeOutline).
    *
    * A label always touches its own body: it is tried after it, before it, below, above, then at the
-   * four corners (flushPlaces; `prefer` moves one of the eight to the front), LABEL_GAP px from the
-   * body's outline. A place is good when the label is whole inside
-   * the stage and touches no label already placed and no cube. It may lie over a movie that is not its
-   * own; of the good places, the first that lies over none is taken, else the first (a candidate marked
-   * `first` simply takes the first). A label with no good place is not drawn. Nothing is ever moved away from its body, shrunk or cut.
+   * four corners (placeOffsets; `prefer` moves one of the eight to the front), LABEL_GAP px from the
+   * body's outline. A place is good when the label is whole inside the stage and touches no label
+   * already placed and no cube. A cast member's name (`first`) may lie over a movie; a movie's title
+   * never lies over a movie that is not its own, except the one marked `always`, and only when it has
+   * no other place. The first good place is taken; a label with none is not drawn. Nothing is ever
+   * moved away from its body, shrunk or cut.
    * Returns, per candidate, {left, top, side, folded} or null. */
-  function placeLabels(candidates, bodies, bounds, limit) {
-    var CELL = 4;
+  function placeLabels(candidates, bodies, bounds, limit, cube) {
+    var CELL = 4, BUCKET = 32;
     var columns = Math.ceil(bounds.width / CELL), rows = Math.ceil(bounds.height / CELL);
-    var movieCells = new Uint8Array(columns * rows);
     var labelCells = new Uint8Array(columns * rows);
     var cubes = [];
+    var movieBuckets = new Map();     // bucket number -> movies whose box reaches into it
+    var across = Math.ceil(bounds.width / BUCKET) + 2;
+    function bucketsOf(left, top, right, bottom, visit) {
+      var c0 = Math.max(0, Math.floor(left / BUCKET)), c1 = Math.min(across - 1, Math.floor(right / BUCKET));
+      var r0 = Math.max(0, Math.floor(top / BUCKET)), r1 = Math.floor(bottom / BUCKET);
+      for (var row = r0; row <= r1; row++) {
+        for (var column = c0; column <= c1; column++) { if (visit(row * across + column) === true) { return true; } }
+      }
+      return false;
+    }
     bodies.forEach(function (body, at) {
       if (!body.shown) { return; }
-      if (body.kind === "p") { cubes.push({ at: at, x: body.x, y: body.y, rx: body.rx, ry: body.ry }); return; }
-      // A movie's own cells stop a pixel short of its edge, so a label flush against it is never refused by it.
-      var r = body.rx - 1;
-      if (!(r > 0)) { return; }
-      var c0 = Math.max(0, Math.floor((body.x - r) / CELL)), c1 = Math.min(columns - 1, Math.floor((body.x + r) / CELL));
-      var r0 = Math.max(0, Math.floor((body.y - r) / CELL)), r1 = Math.min(rows - 1, Math.floor((body.y + r) / CELL));
-      for (var row = r0; row <= r1; row++) {
-        for (var column = c0; column <= c1; column++) {
-          var cx = (column + 0.5) * CELL - body.x, cy = (row + 0.5) * CELL - body.y;
-          if (cx * cx + cy * cy <= r * r) { movieCells[row * columns + column] = 1; }
-        }
-      }
+      if (body.kind === "p") { cubes.push({ at: at, x: body.x, y: body.y }); return; }
+      bucketsOf(body.x - body.rx - 1, body.y - body.rx - 1, body.x + body.rx + 1, body.y + body.rx + 1, function (bucket) {
+        if (!movieBuckets.has(bucket)) { movieBuckets.set(bucket, []); }
+        movieBuckets.get(bucket).push(at);
+      });
     });
-    function free(cells, place, item) {
+    function free(place, item) {
       var c0 = Math.floor(place.left / CELL), c1 = Math.floor((place.left + item.w - 0.01) / CELL);
       var r0 = Math.floor(place.top / CELL), r1 = Math.floor((place.top + item.h - 0.01) / CELL);
       for (var row = r0; row <= r1; row++) {
         for (var column = c0; column <= c1; column++) {
-          if (cells[row * columns + column]) { return false; }
+          if (labelCells[row * columns + column]) { return false; }
         }
       }
       return true;
@@ -903,55 +1165,88 @@
       }
     }
     function onACube(place, item) {
-      return cubes.some(function (cube) {
-        if (cube.at === item.self) { return false; }
-        var dx = Math.max(place.left - cube.x, 0, cube.x - (place.left + item.w)) / cube.rx;
-        var dy = Math.max(place.top - cube.y, 0, cube.y - (place.top + item.h)) / cube.ry;
-        return dx * dx + dy * dy < 1;
+      return cubes.some(function (other) {
+        if (other.at === item.self) { return false; }
+        // Cheap first: clear of the cube's box. Then against its six-sided outline, with a pixel to spare.
+        if (place.left >= other.x + cube.rx + 1 || place.left + item.w <= other.x - cube.rx - 1 ||
+            place.top >= other.y + cube.ry + 1 || place.top + item.h <= other.y - cube.ry - 1) { return false; }
+        return convexGap(boxCorners(place.left - other.x, place.top - other.y, item.w, item.h), cube.points) < 1;
       });
     }
-    function goodPlaces(item) {
-      var places = flushPlaces(item.x, item.y, item.rx, item.ry, item.w, item.h);
-      // The place the layout kept clear for a name is tried first.
+    function onAMovie(place, item) {
+      return bucketsOf(place.left, place.top, place.left + item.w, place.top + item.h, function (bucket) {
+        var inBucket = movieBuckets.get(bucket);
+        if (!inBucket) { return false; }
+        return inBucket.some(function (at) {
+          if (at === item.self) { return false; }
+          var movie = bodies[at];
+          var dx = Math.max(place.left - movie.x, 0, movie.x - (place.left + item.w));
+          var dy = Math.max(place.top - movie.y, 0, movie.y - (place.top + item.h));
+          return dx * dx + dy * dy < (movie.rx + 1) * (movie.rx + 1);      // with a pixel to spare
+        });
+      });
+    }
+    var cubeOffsets = new Map();      // label size -> the eight places around a cube: the same for every cube
+    function offsetsFor(item) {
+      if (bodies[item.self] && bodies[item.self].kind === "p") {
+        var key = item.w + "x" + item.h;
+        if (!cubeOffsets.has(key)) { cubeOffsets.set(key, placeOffsets(cube, item.w, item.h)); }
+        return cubeOffsets.get(key);
+      }
+      return placeOffsets({ rx: item.rx, ry: item.ry }, item.w, item.h);
+    }
+    function goodPlaces(item, title) {
+      var places = offsetsFor(item).map(function (place) { return { side: place.side, left: item.x + place.dx, top: item.y + place.dy }; });
+      // The place the layout kept clear for a name, or the side of a movie facing away from its cube, is tried first.
       if (item.prefer > 0 && item.prefer < places.length) { places.unshift(places.splice(item.prefer, 1)[0]); }
       return places.filter(function (place) {
         return place.left >= 2 && place.top >= 2 && place.left + item.w <= bounds.width - 2 && place.top + item.h <= bounds.height - 2 &&
-          free(labelCells, place, item) && !onACube(place, item);
+          free(place, item) && !onACube(place, item) && !(title && onAMovie(place, item));
       });
     }
     var placed = 0;
     return candidates.map(function (item) {
       if (placed >= limit || !(item.w > 0) || !(item.h > 0)) { return null; }
-      var shape = item, good = goodPlaces(item);
+      var title = item.first !== true;
+      var shape = item, good = goodPlaces(item, title);
       if (!good.length && item.folded) {
         // No room for it on one line: the same words on two lines, tried in the same eight places.
-        shape = { self: item.self, x: item.x, y: item.y, rx: item.rx, ry: item.ry, w: item.folded.w, h: item.folded.h };
-        good = goodPlaces(shape);
+        shape = { self: item.self, x: item.x, y: item.y, rx: item.rx, ry: item.ry, w: item.folded.w, h: item.folded.h, prefer: item.prefer };
+        good = goodPlaces(shape, title);
+      }
+      if (!good.length && item.always) {
+        // The one title that is always shown (the largest movie, with its amount): rather than leave it
+        // out, it may lie over another movie, like a name.
+        shape = item;
+        good = goodPlaces(item, false);
       }
       if (!good.length) { return null; }
-      // A name takes the first good place (the layout kept one clear for it); a title prefers one over no movie.
-      var place = item.first ? good[0] : (good.filter(function (candidate) { return free(movieCells, candidate, shape); })[0] || good[0]);
-      fill(place, shape);
+      fill(good[0], shape);
       placed += 1;
-      return { left: Math.round(place.left * 2) / 2, top: Math.round(place.top * 2) / 2, side: place.side, folded: shape !== item };
+      return { left: Math.round(good[0].left * 2) / 2, top: Math.round(good[0].top * 2) / 2, side: good[0].side, folded: shape !== item };
     });
   }
 
-  /* The body a tap at (x, y) selects: the nearest center within reach of the tap, or inside the body's
-   * own disc. Ties go to the cast member, then to the larger movie. bodies: [{x, y, r, kind}] on screen.
-   * Returns the index, or -1. */
-  function pickBody(bodies, x, y) {
-    var best = -1, bestApart = Infinity;
+  /* The bodies a tap at (x, y) could mean, nearest first: every body whose center is within reach of
+   * the tap, or whose own disc holds it. Ties go to the cast member, then to the larger movie. A second
+   * tap on the same spot takes the next in this list. bodies: [{x, y, r, kind}] on screen. */
+  function pickBodies(bodies, x, y) {
+    var within = [];
     bodies.forEach(function (body, at) {
       var apart = Math.hypot(body.x - x, body.y - y);
-      if (apart > Math.max(PICK_REACH, body.r)) { return; }
-      var tie = Math.abs(apart - bestApart) < 0.5;
-      var wins = best === -1 || (!tie && apart < bestApart) ||
-        (tie && ((body.kind === "p" && bodies[best].kind !== "p") ||
-          (body.kind === bodies[best].kind && body.r > bodies[best].r)));
-      if (wins) { best = at; bestApart = apart; }
+      if (apart <= Math.max(PICK_REACH, body.r)) { within.push({ at: at, apart: apart, body: body }); }
     });
-    return best;
+    within.sort(function (a, b) {
+      if (Math.abs(a.apart - b.apart) >= 0.5) { return a.apart - b.apart; }
+      return ((b.body.kind === "p") - (a.body.kind === "p")) || (b.body.r - a.body.r) || (a.at - b.at);
+    });
+    return within.map(function (one) { return one.at; });
+  }
+
+  /* The body a tap selects first, as an index, or -1. */
+  function pickBody(bodies, x, y) {
+    var all = pickBodies(bodies, x, y);
+    return all.length ? all[0] : -1;
   }
 
   var api = {
@@ -959,8 +1254,9 @@
     fold: fold, number: number, buildModel: buildModel, tally: tally, ranked: ranked, sharedMovies: sharedMovies,
     matches: matches, titleMatches: titleMatches,
     drawingSet: drawingSet, ringOrder: ringOrder, withinCaps: withinCaps, sizesFor: sizesFor, movieRadius: movieRadius,
-    reach: reach, project: project, cubeExtent: cubeExtent, resetView: resetView, hiddenBodies: hiddenBodies, layoutScene: layoutScene,
-    labelBox: labelBox, flushPlaces: flushPlaces, placeFacing: placeFacing, placeLabels: placeLabels, pickBody: pickBody, clamp: clamp,
+    reach: reach, project: project, cubeOutline: cubeOutline, convexGap: convexGap, boxCorners: boxCorners, resetView: resetView, hiddenBodies: hiddenBodies, layoutScene: layoutScene,
+    labelBox: labelBox, placeOffsets: placeOffsets, flushPlaces: flushPlaces, placeFacing: placeFacing, placeLabels: placeLabels,
+    pickBodies: pickBodies, pickBody: pickBody, clamp: clamp,
     REGULAR_MIN_EPISODES: REGULAR_MIN_EPISODES, GUEST_ROWS: GUEST_ROWS, MOVIE_ROWS: MOVIE_ROWS,
     EPISODE_STEPS: EPISODE_STEPS, BATCH: BATCH, MAX_BODIES: MAX_BODIES, MAX_LINES: MAX_LINES, MAX_LABELS: MAX_LABELS,
     CUBE: CUBE, CUBE_TURN: CUBE_TURN, LABEL_GAP: LABEL_GAP, SMALL: SMALL, MARGIN: MARGIN, RESET_TILT: RESET_TILT, PICK_REACH: PICK_REACH

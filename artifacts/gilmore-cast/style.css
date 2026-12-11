@@ -101,19 +101,20 @@ a { color: var(--accent); }
 }
 .status { margin-top: 6px; }
 .summary { margin-top: 2px; }
-.summary a, .back a, .fallback a, .stage-note a { position: relative; }
-.summary a::before, .back a::before, .fallback a::before, .stage-note a::before { content: ""; position: absolute; inset: -12px 0; }   /* a 44 px tap height */
+.summary a, .back a, .fallback a, .stage-note a, .to-lists a { position: relative; }
+.summary a::before, .back a::before, .fallback a::before, .stage-note a::before, .to-lists a::before { content: ""; position: absolute; inset: -12px 0; }   /* a 44 px tap height */
+.to-lists { margin-top: 16px; font-size: 0.875rem; }
 
 /* ---- the drawing */
 
 #drawing { margin-top: 8px; }
-/* In the page's flow, never taller than the screen. Dragging over it scrolls the page until the reader turns dragging on. */
+/* In the page's flow, never taller than the screen. Dragging over it scrolls the page until the reader turns dragging on.
+   On a phone the drawing itself gets 48% of the screen height and the hint row sits under it, so a hint
+   of three lines takes nothing from the drawing; on a wide screen the frame as a whole is 640 px. */
 .stage {
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 360px;                              /* where svh is not understood */
-  height: clamp(300px, 48svh, 480px);
   margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -121,10 +122,17 @@ a { color: var(--accent); }
   touch-action: auto;
 }
 .stage.dragging { touch-action: none; outline: 3px solid var(--accent); outline-offset: 0; }
-.stage-view { position: relative; flex: 1 1 auto; min-height: 0; }
+.stage-view {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 360px;                              /* where svh is not understood */
+  height: clamp(300px, 48svh, 480px);
+}
 .stage-view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .stage-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .stage-hint { padding: 4px 8px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
+.stage-hint.state { color: var(--ink); }     /* why there is no drawing: read as text, not as a tip */
 .stage-note {
   position: absolute;
   inset: 0;
@@ -165,7 +173,8 @@ a { color: var(--accent); }
 .controls .plain-button { min-width: 0; padding: 4px 6px; overflow-wrap: anywhere; }
 .controls .toggle { grid-column: 1 / -1; margin-top: 0; }
 .controls .toggle[aria-pressed="true"] { padding: 3px 5px; }
-.plain-button[aria-disabled="true"] { border-color: var(--rule); color: var(--muted); cursor: default; }
+/* At its limit, or while the drawing has stopped: still there, plainly not available. */
+.plain-button[aria-disabled="true"], .plain-button:disabled { border-color: var(--rule); color: var(--muted); cursor: default; }
 
 .key { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
 .key-marks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -180,11 +189,25 @@ a { color: var(--accent); }
 .disc { display: block; border-radius: 50%; background: var(--draw-movie); }
 .key .note { margin-top: 4px; }
 
-/* The details sit under the drawing, in the page, and keep five lines of room so the page below does not jump. */
-.details { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--rule); }
-.details-top .field { margin-top: 4px; }
-#close-details { display: block; margin: 8px 0 0 auto; }
-.details-body { min-height: 7rem; margin-top: 8px; overflow-wrap: anywhere; }
+/* The details sit directly under the stage, in the page's flow: what was picked is named where the reader is looking.
+   With nothing picked they take no room beyond the one row with the picker. */
+.details { margin-top: 8px; }
+.details-body { overflow-wrap: anywhere; }
+.details-body:not(:empty) { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.details-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.details-row label { font-weight: 600; }
+.details-row select {
+  flex: 1 1 10rem;
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
 .card-name { font-weight: 700; }
 .card-line { color: var(--muted); font-size: 0.875rem; }
 .card-count { margin-top: 2px; font-size: 0.875rem; font-weight: 600; }
@@ -345,12 +368,16 @@ footer p { margin-bottom: 6px; }
   .zero-list { columns: 2; column-gap: 24px; }
   /* Room for the switch beside the three view buttons: two rows of four. */
   .controls, .controls.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .controls.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .controls .toggle { grid-column: auto; }
 }
 @media (min-width: 900px) {
   h1 { font-size: 2rem; }
   main { padding-top: 32px; }
   .stage { height: 640px; }
+  .stage-view { height: auto; }
+  /* The two pickers side by side. */
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 }
 /* On a wide screen the stage is wider than the column of text, centered on it, so more titles have room. */
 @media (min-width: 960px) {
