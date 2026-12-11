@@ -421,7 +421,7 @@ def film(mid, millions, *cast):
 
 
 class Reachable(unittest.TestCase):
-    """Only what the page can show at some setting is published (app.js holds the other half of the rule)."""
+    """Only what the page can show at some setting is published (logic.js holds the other half of the rule)."""
 
     PEOPLE = {1: {"episodes": 20}, 2: {"episodes": 1}, 3: {"episodes": 1}, 4: {"episodes": 20}}
     # 1 a regular with a hit; 2 a guest with a hit; 3 a guest with none; 4 a regular with none.
@@ -657,7 +657,7 @@ class PageAgreesWithTheScript(unittest.TestCase):
     """Two numbers are written in more than one file. A change to one must fail here."""
 
     def test_regular_threshold(self):
-        match = re.search(r"var REGULAR_MIN_EPISODES = (\d+);", read("app.js"))
+        match = re.search(r"var REGULAR_MIN_EPISODES = (\d+);", read("logic.js"))
         self.assertEqual(int(match.group(1)), fetch.REGULAR_MIN_EPISODES)
         page = read("index.html")
         self.assertIn("%d or more episodes" % fetch.REGULAR_MIN_EPISODES, page)
@@ -671,9 +671,10 @@ class PageAgreesWithTheScript(unittest.TestCase):
         self.assertEqual(fetch.TV_IDS, (4586, 68799))
 
     def test_the_settings_and_the_under_lines_the_pruning_rule_mirrors(self):
-        options = re.findall(r'name="bar" id="bar-\d+" value="(\d+)"', read("index.html"))
+        picker = re.search(r'<select id="bar"[^>]*>(.*?)</select>', read("index.html"), re.S).group(1)
+        options = re.findall(r'<option value="(\d+)"', picker)
         self.assertEqual(tuple(int(value) for value in options), fetch.SETTINGS_MILLIONS)
-        script = read("app.js")
+        script = read("logic.js")
         self.assertEqual(int(re.search(r"var UNDER_LINES = (\d+);", script).group(1)), fetch.UNDER_LINES)
         self.assertEqual(int(re.search(r"var NAMED_MOVIE_ID = (\d+);", script).group(1)), fetch.NAMED_MOVIE_ID)
 
@@ -686,8 +687,8 @@ class PageAgreesWithTheScript(unittest.TestCase):
 class Sources(unittest.TestCase):
     def test_code_and_data_are_plain_ascii(self):
         """An invisible or direction-changing character in a source file is a hazard: escapes only."""
-        for name in ("app.js", "model/fetch.py", "data/cast.js", "tests/test_fetch.py", "tests/logic.test.js",
-                     "tests/page.test.js"):
+        for name in ("app.js", "logic.js", "stage.js", "model/fetch.py", "data/cast.js", "tests/test_fetch.py",
+                     "tests/logic.test.js", "tests/page.test.js", "tests/capture.js"):
             with open(os.path.join(ARTIFACT, name), "rb") as handle:
                 self.assertTrue(handle.read().isascii(), name)
 

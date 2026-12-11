@@ -2,8 +2,12 @@
  *
  *     PLAYWRIGHT_PATH=<folder holding the playwright module> node --test artifacts/gilmore-cast/tests/page.test.js
  *
- * Optional: SHOTS_DIR=<folder> saves the review captures there.
+ * Optional: SHOTS_DIR=<folder> saves a few stills there (tests/capture.js takes the review set).
  * Nothing is served on a port: each request is answered from the artifact folder, and any other host is refused.
+ *
+ * The drawing asks for a hardware WebGL context and refuses software rendering, so the browser is started
+ * with the GPU on (GPU_ARGS). Started without them it renders in software, which is how the tests here see
+ * the page on a device that cannot show the drawing. Chromium cannot start inside a command sandbox.
  */
 "use strict";
 const test = require("node:test");
@@ -19,7 +23,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
 const ROOT = path.dirname(__dirname);
 const BASE = "http://gilmore.test/artifacts/gilmore-cast/";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
-const OWN_FILES = ["", "app.js", "data/cast.js", "style.css", "tmdb-logo.svg"];
+const OWN_FILES = ["", "app.js", "data/cast.js", "logic.js", "stage.js", "style.css", "tmdb-logo.svg",
+  "vendor/three/OrbitControls.js", "vendor/three/three.core.js", "vendor/three/three.module.js"];
+const GPU_ARGS = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
 const PHONE = { width: 390, height: 844 };
 const DESK = { width: 1280, height: 900 };
 const NO_MATCH = "No cast member matches. Try a first name.";
@@ -32,12 +38,13 @@ const PULLED = /"fetched":"(\d{4})-(\d{2})-(\d{2})"/.exec(fs.readFileSync(path.j
 const PULL_TIME = Date.UTC(Number(PULLED[1]), Number(PULLED[2]) - 1, Number(PULLED[3]));
 
 let browser;
-test.before(async () => { browser = await chromium.launch(); });
+test.before(async () => { browser = await chromium.launch({ args: GPU_ARGS }); });
 test.after(async () => { await browser.close(); });
 
 /* Opens the page. `replace` maps a file name to a function(body) -> body, or to null for a 404. */
-async function open(t, { size = PHONE, dark = false, url = "", replace = {}, now = PULL_TIME + DAY, init = null } = {}) {
-  const context = await browser.newContext({ viewport: size, colorScheme: dark ? "dark" : "light", hasTouch: size.width < 500 });
+async function open(t, { size = PHONE, dark = false, url = "", replace = {}, now = PULL_TIME + DAY, init = null, using = null, context: extra = {} } = {}) {
+  const context = await (using || browser).newContext(Object.assign(
+    { viewport: size, colorScheme: dark ? "dark" : "light", hasTouch: size.width < 500 }, extra));
   t.after(() => context.close());
   await context.addInitScript((time) => { Date.now = () => time; }, now);
   if (init) { await context.addInitScript(init); }
@@ -64,10 +71,35 @@ async function open(t, { size = PHONE, dark = false, url = "", replace = {}, now
   return page;
 }
 
-async function ready(t, options) {
+/* The page with its lists shown and, unless stage is false, the drawing's first frame on screen. */
+async function ready(t, options = {}) {
   const page = await open(t, options);
   await page.waitForSelector("#app:not([hidden])");
+  if (options.stage !== false) { await drew(page); }
   return page;
+}
+
+const inspect = (page) => page.evaluate(() => window.GilmoreCastPage.inspect());
+const drew = (page) => page.waitForFunction(() => {
+  const now = window.GilmoreCastPage && window.GilmoreCastPage.inspect();
+  return Boolean(now) && now.frames > 0;
+});
+/* Waits for the frame that follows a change (frames are drawn on the next animation frame). */
+async function settled(page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  return inspect(page);
+}
+const bar = (page) => page.locator("#bar").inputValue();
+const body = async (page, key) => (await inspect(page)).bodies.find((b) => b.key === key);
+/* The id of the one cast member with this actor's name, as the data file has it. */
+const idOf = (page, actor) => page.evaluate((name) => window.GILMORE_CAST.people.filter((p) => p.name === name)[0].id, actor);
+const movieId = (page, title) => page.evaluate((name) => window.GILMORE_CAST.movies.filter((m) => m.title === name)[0].id, title);
+async function tapBody(page, key) {
+  await page.locator("#stage-view").scrollIntoViewIfNeeded();
+  const at = await body(page, key);
+  const edge = await page.locator("#stage-view").boundingBox();
+  await page.mouse.click(edge.x + at.x, edge.y + at.y);
+  return settled(page);
 }
 
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -108,12 +140,15 @@ test("the head carries the title, description, robots, referrer and the content 
   assert.equal(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content"),
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'");
   assert.equal(await count(page, "script:not([src]), style, img:not(.source-logo), link:not([rel=stylesheet])"), 0);
+  assert.deepEqual(await page.locator("script").evaluateAll((tags) => tags.map((s) => [s.getAttribute("src"), s.type, Boolean(s.integrity)])),
+    [["data/cast.js", "", false], ["logic.js", "", false], ["stage.js", "module", true], ["app.js", "", false]]);
   assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"), /<style|\sstyle=|\son[a-z]+=|javascript:/i);
   assert.equal(await count(page, 'a[href^="http"]'), 1);
   assert.equal(await page.locator('a[href^="http"]').getAttribute("rel"), "noopener noreferrer");
-  assert.equal(await page.locator("nav.jump").getAttribute("aria-label"), "Jump to a section");
-  assert.deepEqual(await page.locator('input[name="bar"]').evaluateAll((radios) => radios.map((r) => r.getAttribute("autocomplete"))),
-    ["off", "off", "off", "off", "off", "off"]);
+  assert.equal(await count(page, "nav, input[type=radio]"), 0, "the jump line and the radio grid are gone");
+  assert.deepEqual(await page.locator("select").evaluateAll((all) => all.map((s) => [s.id, s.getAttribute("autocomplete")])),
+    [["bar", "off"], ["eps", "off"], ["go-to", "off"]]);
+  assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content"), "width=device-width, initial-scale=1, viewport-fit=cover");
 });
 
 test("the policy is enforced: an inline style and a call out are both refused", async (t) => {
@@ -131,85 +166,96 @@ test("the policy is enforced: an inline style and a call out are both refused", 
   assert.deepEqual(page.requested.filter((r) => r.startsWith("http")), [], "the refused call never left the page");
 });
 
-test("first screen at 390 px: title, the search field, the control, the status sentence and the top four rows, in that order", async (t) => {
+test("first screen at 390 x 844: title, both pickers, the status and summary, the whole drawing, and the first buttons at the fold", async (t) => {
   const page = await ready(t);
   const boxes = await page.evaluate(() => {
     const box = (node) => { const r = node.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
-    return [document.querySelector("h1"), document.querySelector(".jump"), document.getElementById("find"),
-      document.querySelector(".options"), document.getElementById("status"),
-      ...[...document.querySelectorAll("#regular-rows .row")].slice(0, 4)].map(box);
+    return ["h1", "#drawing-heading", "#bar", "#eps", "#draw-status", ".summary", "#stage", "#drag-switch"].map((q) => box(document.querySelector(q)));
   });
-  assert.equal(boxes.length, 9);
-  boxes.forEach(([top, bottom], i) => {
-    assert.ok(bottom <= PHONE.height, "item " + i + " ends at " + bottom);
+  boxes.forEach(([top], i) => {
     if (i > 0) { assert.ok(top >= boxes[i - 1][1] - 1, "item " + i + " follows item " + (i - 1)); }
   });
+  const stage = boxes[6], firstButton = boxes[7];
+  assert.ok(stage[1] <= PHONE.height, "the whole drawing is on the first screen; it ends at " + stage[1]);
+  assert.ok(firstButton[0] < PHONE.height, "the first row of buttons reaches the first screen; it starts at " + firstButton[0]);
+  // The stage: 48% of the small viewport height, between 300 and 480 px, in the page's flow.
+  assert.ok(Math.abs((stage[1] - stage[0]) - 0.48 * PHONE.height) <= 2, "stage height " + (stage[1] - stage[0]));
+  assert.deepEqual(await page.locator("#stage").evaluate((n) => [getComputedStyle(n).position, getComputedStyle(n).overflowY]), ["relative", "hidden"]);
+  const short = await ready(t, { size: { width: 390, height: 500 } });
+  assert.equal(await short.locator("#stage").evaluate((n) => Math.round(n.getBoundingClientRect().height)), 300, "never under 300 px");
+  const desk = await ready(t, { size: DESK });
+  assert.equal(await desk.locator("#stage").evaluate((n) => Math.round(n.getBoundingClientRect().height)), 560);
 });
 
-test("the control: six options, $100 million by default, state in the address, arrow keys, no history entries", async (t) => {
+test("the box office picker: six options, $100 million by default, state in the address, no history entries", async (t) => {
   const page = await ready(t);
-  assert.deepEqual(await page.locator(".option label").allInnerTexts(),
+  assert.deepEqual(await page.locator("#bar option").allInnerTexts(),
     ["$25 million", "$50 million", "$100 million", "$200 million", "$500 million", "$1 billion"]);
-  assert.equal(await text(page, "#setting-label"), "A hit earned at least");
-  assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "100");
+  assert.equal(await text(page, 'label[for="bar"]'), "A hit earned at least");
+  assert.equal(await bar(page), "100");
   assert.equal(await text(page, "#status"), "Showing movies that earned $100 million or more worldwide.");
   assert.equal(new URL(page.url()).search, "");
   const before = await page.evaluate(() => [history.length, document.querySelector("#regular-rows .count").textContent]);
 
-  await page.locator("#bar-500").check();        // the radio itself covers its label, so a tap lands on a real input
+  await page.locator("#bar").selectOption("500");
   assert.equal(await text(page, "#status"), "Showing movies that earned $500 million or more worldwide.");
+  assert.equal(await text(page, "#draw-status"), "Showing cast members with 10 or more episodes and movies that earned $500 million or more worldwide.");
   assert.equal(new URL(page.url()).search, "?bar=500");
   assert.deepEqual(await page.locator(".column-head").allInnerTexts(), ["Hits at $500 million or more", "Hits at $500 million or more"]);
   assert.notEqual(await text(page, "#regular-rows .count"), before[1]);
   await shot(page, "390-light-500-million");
 
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "1000");
+  await page.locator("#bar").selectOption("1000");
   assert.equal(await text(page, "#status"), "Showing movies that earned $1 billion or more worldwide.");
   assert.equal(new URL(page.url()).search, "?bar=1000");
   assert.equal(await page.evaluate(() => history.length), before[0], "replaceState only");
 
   await page.reload();
   await page.waitForSelector("#app:not([hidden])");
-  assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "1000");
+  assert.equal(await bar(page), "1000");
   assert.deepEqual(page.messages, []);
 });
 
 test("an address with a value that is not an option falls back to $100 million", async (t) => {
   for (const url of ["?bar=137", "?bar=abc", "?bar=", "?bar=-100", "?bar=1e3x"]) {
     const page = await ready(t, { url });
-    assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "100", url);
+    assert.equal(await bar(page), "100", url);
   }
 });
 
-test("targets: options and buttons 48 px, links and rows 44 px, search field 48 px with 16 px text", async (t) => {
+test("targets: pickers and buttons 48 px, links and rows 44 px, search field 48 px with 16 px text, nothing under 14 px", async (t) => {
   const page = await ready(t);
   const sizes = await page.evaluate(() => {
     const heights = (selector) => [...document.querySelectorAll(selector)].filter((n) => n.offsetParent)
       .map((n) => Math.round(n.getBoundingClientRect().height));
     const find = document.getElementById("find");
     return {
-      options: heights(".option label"), buttons: heights(".plain-button"), jump: heights(".jump a"),
+      pickers: heights("select"), buttons: heights(".plain-button"),
       rows: heights(".row summary"), castLines: heights("#shared-list .cast li"), find: heights("#find"),
-      findFont: getComputedStyle(find).fontSize, tapPad: getComputedStyle(document.querySelector(".person-link"), "::before").top,
-      matchPad: getComputedStyle(document.querySelector("#find-status a"), "::before").top,
+      findFont: getComputedStyle(find).fontSize, pickerFont: getComputedStyle(document.getElementById("eps")).fontSize,
+      tapPad: getComputedStyle(document.querySelector(".person-link"), "::before").top,
+      linkPad: getComputedStyle(document.querySelector(".summary a"), "::before").top,
       smallest: Math.min(...[...document.querySelectorAll("body *")].filter((n) => n.offsetParent && n.textContent.trim())
         .map((n) => parseFloat(getComputedStyle(n).fontSize))),
-      gaps: (() => { const o = [...document.querySelectorAll(".option")].map((n) => n.getBoundingClientRect());
-        return [Math.round(o[1].left - o[0].right), Math.round(o[3].top - o[0].bottom)]; })(),
+      labels: [...document.querySelectorAll("#stage-labels .label")].map((n) => getComputedStyle(n).fontSize),
+      gaps: (() => { const o = ["zoom-in", "zoom-out", "turn-left"].map((id) => document.getElementById(id).getBoundingClientRect());
+        return [Math.round(o[1].left - o[0].right), Math.round(o[2].top - o[0].bottom)]; })(),
+      widths: ["zoom-in", "zoom-out", "reset-view", "turn-left", "turn-right", "tilt-up", "tilt-down"].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)),
     };
   });
-  assert.ok(sizes.options.length === 6 && sizes.options.every((h) => h >= 48), "options " + sizes.options);
-  assert.ok(sizes.buttons.length >= 3 && sizes.buttons.every((h) => h >= 48), "buttons " + sizes.buttons);
-  assert.ok(sizes.jump.length === 3 && sizes.jump.every((h) => h >= 44), "jump links " + sizes.jump);
+  assert.ok(sizes.pickers.length === 3 && sizes.pickers.every((h) => h >= 48), "pickers " + sizes.pickers);
+  assert.ok(sizes.buttons.length >= 11 && sizes.buttons.every((h) => h >= 48), "buttons " + sizes.buttons);
+  assert.ok(sizes.widths.every((w) => w >= 80), "view buttons are at least 80 px wide: " + sizes.widths);
   assert.ok(sizes.rows.length > 5 && sizes.rows.every((h) => h >= 48), "rows");
   assert.ok(sizes.castLines.length > 0 && sizes.castLines.every((h) => h >= 44), "cast lines " + sizes.castLines);
   assert.equal(sizes.tapPad, "-11px");
-  assert.equal(sizes.matchPad, "-12px");
+  assert.equal(sizes.linkPad, "-12px");
   assert.deepEqual(sizes.find, [48]);
   assert.equal(sizes.findFont, "16px");
+  assert.equal(sizes.pickerFont, "16px");
   assert.ok(sizes.smallest >= 14, "smallest text is " + sizes.smallest + " px");
-  assert.deepEqual(sizes.gaps, [8, 8], "options sit 3 across with 8 px gaps");
+  assert.ok(sizes.labels.length > 0 && sizes.labels.every((size) => size === "14px"), "labels in the drawing are 14 px");
+  assert.deepEqual(sizes.gaps, [8, 8], "buttons sit 8 px apart");
 });
 
 test("a row opens to its hits; the count equals the lines; bars share one scale and one zero line", async (t) => {
@@ -326,7 +372,7 @@ test("regulars with no hits are one group: complete, no arrows, with the next lo
   assert.equal(await text(page, "#zero-lower"), "Show $50 million or more");
 
   await page.locator("#zero-lower").click();
-  assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "50");
+  assert.equal(await bar(page), "50");
   assert.equal(await page.evaluate(() => document.activeElement.id), "status");
   assert.equal(await text(page, "#status"), "Showing movies that earned $50 million or more worldwide.");
   assert.equal(await text(page, "#zero-lower"), "Show $25 million or more");
@@ -417,17 +463,25 @@ test("a character in a shared movie leads to that person's row: opened, focused,
   }
 });
 
-test("section links land on their sections", async (t) => {
+test("headings, and the links between the drawing and the lists", async (t) => {
   const page = await ready(t);
-  assert.deepEqual(await page.locator(".jump a").allInnerTexts(), ["Who has the most hits", "Movies they share", "Guests"]);
-  assert.deepEqual(await page.locator("h2").allInnerTexts(), ["Who has the most hits", "Movies they share", "Guests"]);
-  for (const [words, id] of [["Guests", "guests"], ["Movies they share", "connected"], ["Who has the most hits", "most-hits"]]) {
-    await page.locator(".jump a", { hasText: words }).click();
-    assert.equal(new URL(page.url()).hash, "#" + id);
-    await page.waitForFunction((x) => Math.abs(document.getElementById(x).getBoundingClientRect().top) < 2, id);
+  assert.deepEqual(await page.locator("h2").allInnerTexts(), ["Cast members and their hit movies", "Lists: the same data as text"]);
+  assert.deepEqual(await page.locator("h3").allInnerTexts(), ["Who has the most hits", "Movies they share", "Guests"]);
+  const down = page.locator(".summary a");
+  assert.equal(await down.innerText(), "Go to the regular and guest lists");
+  await down.click();
+  assert.equal(new URL(page.url()).hash, "#lists");
+  await page.waitForFunction(() => Math.abs(document.getElementById("lists").getBoundingClientRect().top) < 2);
+  assert.equal(await text(page, "#lists > .sub"), "The lists always split at 10 episodes; the drawing follows the episode setting above.");
+  const up = page.locator("#guests .back a");
+  assert.equal(await up.innerText(), "Go to cast members and their hit movies");
+  await up.click();
+  assert.equal(new URL(page.url()).hash, "#drawing");
+  await page.waitForFunction(() => Math.abs(document.getElementById("drawing").getBoundingClientRect().top) < 2);
+  for (const id of ["guests", "connected", "most-hits", "lists"]) {
+    const direct = await ready(t, { url: "#" + id });
+    await direct.waitForFunction((x) => Math.abs(document.getElementById(x).getBoundingClientRect().top) < 2, id);
   }
-  const direct = await ready(t, { url: "#guests" });
-  await direct.waitForFunction(() => Math.abs(document.getElementById("guests").getBoundingClientRect().top) < 2);
 });
 
 test("guests: 25 rows, each with its episodes; show all, then fewer", async (t) => {
@@ -450,13 +504,13 @@ test("guests: 25 rows, each with its episodes; show all, then fewer", async (t) 
   assert.equal(await count(page, "#guest-rows .row"), 25);
 });
 
-test("search sits above the control, filters all three lists, and links to where the matches are", async (t) => {
+test("search sits between the details and the lists, filters all three lists, and links to where the matches are", async (t) => {
   const page = await ready(t);
-  assert.equal(await text(page, 'label[for="find"]'), "Find a character or actor in all three lists");
+  assert.equal(await text(page, 'label[for="find"]'), "Find a character, actor or movie");
   assert.equal(await page.locator("#find").getAttribute("placeholder"), null);
   assert.equal(await page.locator("#find").inputValue(), "");
-  const tops = await page.evaluate(() => ["nav.jump", "#find", ".options", "#most-hits"].map((q) => document.querySelector(q).getBoundingClientRect().top));
-  assert.deepEqual(tops, [...tops].sort((a, b) => a - b), "jump line, search, control, lists");
+  const tops = await page.evaluate(() => ["#stage", "#details", "#find", "#shared-only", "#lists", "#most-hits"].map((q) => document.querySelector(q).getBoundingClientRect().top));
+  assert.deepEqual(tops, [...tops].sort((a, b) => a - b), "drawing, details, search, the shared-only switch, lists");
   assert.equal(await page.locator("#find-status").isHidden(), true, "no status line until something is typed");
   const regular = await page.evaluate(() => document.querySelector("#regular-rows .row .other-name").textContent);
 
@@ -485,6 +539,13 @@ test("search sits above the control, filters all three lists, and links to where
 
   await page.locator("#find").fill(".*");                      // never read as a pattern
   assert.equal(await count(page, ".row"), 0);
+
+  // A movie's title finds the cast members whose hit it is, and the movie itself among the shared ones.
+  await page.locator("#find").fill("thor: love");
+  assert.deepEqual(await page.locator("#regular-rows .row .lead-name").allInnerTexts(), ["Sookie St. James", "Kirk Gleason, Mick"]);
+  assert.deepEqual(await page.locator("#shared-list .movie .title").allInnerTexts(), ["Thor: Love and Thunder, 2022"]);
+  assert.match(await text(page, "#find-status"), /^Matches: 2 regulars, 1 shared movie, \d+ guests?\.$/);
+
   await page.locator("#find").fill("");
   assert.equal(await count(page, "#guest-rows .row"), 25);
   assert.equal(await page.locator("#find-status").isHidden(), true);
@@ -499,16 +560,21 @@ test("the address changes only when the state does, and a browser that refuses t
   };
   const page = await ready(t, { init: counting });
   assert.equal(await page.evaluate(() => window.replaced), 0, "loading the default view writes nothing");
-  await page.locator("#find").pressSequentially("kirk gleason");
+  await page.locator("#find").pressSequentially("gil");
   await page.locator("#regular-rows summary").first().click();
-  assert.equal(await page.evaluate(() => window.replaced), 0, "typing and opening a row do not touch the address");
-  await page.locator("#bar-500").check();
-  await page.locator("#bar-500").check();
+  await page.locator("#zoom-in").click();
+  await page.locator("#turn-left").click();
+  await page.locator("#drag-switch").click();
+  await page.locator("#shared-only").click();
+  assert.equal(await page.evaluate(() => window.replaced), 0, "typing, opening a row, turning and zooming do not touch the address");
+  await page.locator("#bar").selectOption("500");
+  await page.locator("#bar").selectOption("500");
   assert.equal(await page.evaluate(() => window.replaced), 1);
+  assert.doesNotMatch(page.url(), /cam|zoom|turn|tilt/, "the view is never in the address");
 
   const refusing = () => { history.replaceState = () => { throw new DOMException("too many calls", "SecurityError"); }; };
   const strict = await ready(t, { url: "?guests=1", init: refusing });
-  await strict.locator("#bar-200").check();
+  await strict.locator("#bar").selectOption("200");
   assert.equal(await text(strict, "#status"), "Showing movies that earned $200 million or more worldwide.");
   await strict.locator("#shared-list .person-link").first().click();
   assert.equal(await strict.evaluate(() => document.activeElement.closest("details").open), true, "the row still opens and takes focus");
@@ -523,7 +589,7 @@ test("$1 billion: the empty states name the setting and offer the next lower one
     assert.equal(await count(page, "#shared-list .movie"), 0);
     assert.equal(await text(page, "#shared-lower"), "Show $500 million or more");
     await page.locator("#shared-lower").click();
-    assert.equal(await page.locator('input[name="bar"]:checked').inputValue(), "500");
+    assert.equal(await bar(page), "500");
     assert.equal(await page.evaluate(() => document.activeElement.id), "status");
   }
   // Force the other two empty states with data in which nothing earned anything.
@@ -543,7 +609,7 @@ test("unknown box office: one closed disclosure that lists every movie, each mar
   assert.equal(await box.evaluate((n) => n.open), false);
   const place = await box.evaluate((n) => ({ afterGuests: Boolean(document.getElementById("guests").compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING),
     beforeFooter: Boolean(n.compareDocumentPosition(document.querySelector("footer")) & Node.DOCUMENT_POSITION_FOLLOWING),
-    lastInApp: n === document.getElementById("app").lastElementChild }));
+    lastInApp: n === document.getElementById("lists").lastElementChild && document.getElementById("lists") === document.getElementById("app").lastElementChild }));
   assert.deepEqual(place, { afterGuests: true, beforeFooter: true, lastInApp: true }, "at the foot of the page, above the source lines");
   assert.equal(await count(page, "#unknown-list .movie"), 0);
   assert.equal(await text(page, "#unknown-summary"), `Box office unknown for ${expected.toLocaleString("en-US")} movies`);
@@ -589,7 +655,7 @@ test("data older than 180 days is not shown, and the page says what it needs", a
   assert.match(visible, /This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB\./);
 
   // The real file, with the clock moved: shown through day 180, hidden from day 181.
-  const lastDay = await ready(t, { now: PULL_TIME + 180 * DAY });
+  const lastDay = await ready(t, { now: PULL_TIME + 180 * DAY, stage: false });
   assert.equal(await lastDay.locator("#expired").isHidden(), true);
   const dayAfter = await open(t, { now: PULL_TIME + 181 * DAY });
   await dayAfter.waitForSelector("#expired:not([hidden])");
@@ -611,7 +677,7 @@ test("when the data file is missing or broken the page says so", async (t) => {
 
 test("markup in the data is shown as text, never run", async (t) => {
   const hostile = '\\u003cimg src=x onerror=\\"document.title=1\\"\\u003e\\u003cscript\\u003edocument.title=2\\u003c/script\\u003e';
-  const page = await ready(t, { replace: { "data/cast.js": (body) => body.replace(/"name":"[^"]*"/g, '"name":"' + hostile + '"').replace(/"title":"[^"]*"/g, '"title":"' + hostile + '"') } });
+  const page = await ready(t, { size: DESK, replace: { "data/cast.js": (body) => body.replace(/"name":"[^"]*"/g, '"name":"' + hostile + '"').replace(/"title":"[^"]*"/g, '"title":"' + hostile + '"') } });
   await page.locator("#include-guests").click();
   await page.locator("#unknown-summary").click();
   await page.waitForFunction(() => document.querySelectorAll("#unknown-list .movie").length > 0);
@@ -620,6 +686,14 @@ test("markup in the data is shown as text, never run", async (t) => {
   assert.equal(await count(page, "#app img, #app script, #app [onerror]"), 0);
   assert.match(await text(page, "#regular-rows .other-name"), /^<img src=x onerror=/);
   assert.match(await page.locator("#shared-list .person-link").first().getAttribute("aria-label"), /, go to their hits$/);
+  // The drawing's labels, the picker and the details carry the same strings as text too.
+  const first = (await inspect(page)).bodies.filter((b) => b.kind === "m")[0];
+  await tapBody(page, first.key);
+  assert.match(await text(page, "#details-body .card-name"), /^<img src=x onerror=/);
+  assert.ok((await page.locator("#stage-labels .label").allInnerTexts()).some((label) => /<img/.test(label)));
+  assert.ok(await count(page, "#go-to option") > 1);
+  assert.equal(await count(page, "#app img, #app script, #app [onerror], #app [class*='<'], #app [id*='<']"), 0);
+  assert.equal(await page.title(), "Where the Gilmore Girls cast went");
   assert.deepEqual(page.messages, []);
 });
 
@@ -655,10 +729,12 @@ test("desktop: content capped near 720 px and centered; same order as the phone"
   const box = await page.evaluate(() => { const r = document.querySelector("main").getBoundingClientRect(); return [r.left, r.width, window.innerWidth]; });
   assert.equal(box[1], 720);
   assert.ok(Math.abs(box[0] - (box[2] - box[1]) / 2) < 1);
-  const order = (p) => p.evaluate(() => [...document.querySelectorAll("h1, h2, legend, #status, .row, #zero, #unknown, #find, #include-guests, .movie, footer")]
+  const order = (p) => p.evaluate(() => [...document.querySelectorAll("h1, h2, h3, select, #draw-status, #stage, #drag-switch, #turn-left, .key, #details, #status, .row, #zero, #unknown, #find, #shared-only, #include-guests, .movie, footer")]
     .map((n) => ({ name: n.id || n.textContent.slice(0, 20), top: n.getBoundingClientRect().top + window.scrollY }))
     .sort((a, b) => a.top - b.top).map((x) => x.name));
   assert.deepEqual(await order(page), await order(await ready(t)));
+  // The stage is as wide as the column and 560 px tall.
+  assert.deepEqual(await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return [r.width, r.height]; }), [688, 560]);
 });
 
 test("keyboard: every control is reachable, shows a focus ring, and a row opens with Enter", async (t) => {
@@ -670,8 +746,7 @@ test("keyboard: every control is reachable, shows a focus ring, and a row opens 
     await page.keyboard.press("Tab");
     const at = await page.evaluate(() => {
       const n = document.activeElement;
-      const ringOn = n.matches('input[type="radio"]') ? n.nextElementSibling : n;
-      const style = getComputedStyle(ringOn);
+      const style = getComputedStyle(n);
       return { key: n.id || n.className || n.tagName, last: n.matches("footer a"),
         ring: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2 };
     });
@@ -680,11 +755,735 @@ test("keyboard: every control is reachable, shows a focus ring, and a row opens 
     if (at.last) { break; }
   }
   assert.ok(stops > 50 && stops < 200, "reached the footer link after " + stops + " stops");
-  for (const key of ["find", "bar-100", "SUMMARY", "zero-lower", "include-guests", "person-link", "guests-more", "unknown-summary"]) {
+  for (const key of ["bar", "eps", "stage", "drag-switch", "zoom-in", "zoom-out", "reset-view", "turn-left", "turn-right", "tilt-up",
+    "tilt-down", "go-to", "find", "shared-only", "SUMMARY", "zero-lower", "include-guests", "person-link", "guests-more", "unknown-summary"]) {
     assert.ok(seen.has(key), key + " reached by Tab; saw " + [...seen].join(", "));
   }
   assert.equal(ringless, 0, "every focused control shows a ring");
   await page.locator("#regular-rows summary").first().focus();
   await page.keyboard.press("Enter");
   assert.equal(await page.locator("#regular-rows .row").first().evaluate((n) => n.open), true);
+});
+
+// ====================================================================== the drawing
+
+const HINT = {
+  touchOff: "Dragging scrolls the page. Pinch to zoom. Select a circle for details.",
+  touchOn: "Drag to turn the view. Pinch to zoom. Select a circle for details.",
+  mouseOff: "Drag to turn the view. Hold Ctrl or Cmd and scroll to zoom. Select a circle for details.",
+  mouseOn: "Drag to turn the view. Scroll to zoom. Select a circle for details.",
+};
+
+test("the drawing appears: cast members and movies in an orthographic view, with its words around it", async (t) => {
+  for (const size of [PHONE, DESK]) {
+    const page = await ready(t, { size });
+    const now = await inspect(page);
+    const data = await page.evaluate(() => {
+      const cast = window.GILMORE_CAST;
+      const regulars = new Set(cast.people.filter((p) => p.episodes >= 10).map((p) => p.id));
+      const hits = cast.movies.filter((m) => m.revenue >= 1e8 && m.cast.some(([id]) => regulars.has(id)));
+      const withHit = new Set(hits.flatMap((m) => m.cast.map(([id]) => id).filter((id) => regulars.has(id))));
+      return { people: withHit.size, movies: hits.length, regulars: regulars.size,
+        shared: hits.filter((m) => m.cast.filter(([id]) => regulars.has(id)).length >= 2).length,
+        lines: hits.reduce((sum, m) => sum + m.cast.filter(([id]) => regulars.has(id)).length, 0) };
+    });
+    assert.equal(now.camera, "OrthographicCamera", "no perspective: a body is the same size at any depth");
+    assert.deepEqual([now.turn, now.tilt, now.zoom], [0, 20, 1], "the starting view");
+    assert.equal(now.bodies.filter((b) => b.kind === "p").length, data.people);
+    assert.equal(now.bodies.filter((b) => b.kind === "m" && !b.hollow).length, data.movies);
+    assert.equal(now.lines, data.lines);
+    assert.equal(await text(page, "#drawing-heading"), "Cast members and their hit movies");
+    assert.equal(await text(page, "#draw-status"), "Showing cast members with 10 or more episodes and movies that earned $100 million or more worldwide.");
+    assert.equal(await text(page, "#draw-summary"), `A drawing of ${data.people} cast members and ${data.movies} movies, with a line from each movie to every cast member in it. ${data.shared} movies have two or more cast members. The lists have the same information.`);
+    assert.equal(await text(page, "#draw-extra"), `${data.regulars - data.people} cast members have no movie at this setting.`);
+    // Every body is inside the stage with the 16 px margin, and every label is whole, inside it, and clear of the others.
+    const edge = await page.locator("#stage-view").boundingBox();
+    for (const b of now.bodies) {
+      assert.ok(b.x >= 16 && b.y >= 16 && b.x <= edge.width - 16 && b.y <= edge.height - 16, b.key + " at " + b.x + "," + b.y);
+    }
+    const labels = await page.locator("#stage-labels .label").evaluateAll((nodes) => nodes.map((n) => {
+      const r = n.getBoundingClientRect(), stage = n.parentElement.getBoundingClientRect();
+      return { l: r.left - stage.left, t: r.top - stage.top, r: r.right - stage.left, b: r.bottom - stage.top, text: n.innerText,
+        cut: n.scrollWidth > n.clientWidth + 1, lines: n.children.length };
+    }));
+    assert.ok(labels.length > 0 && labels.length <= 150);
+    assert.equal(labels.length, now.bodies.filter((b) => b.labelled).length);
+    for (const a of labels) {
+      assert.ok(a.l >= 0 && a.t >= 0 && a.r <= edge.width && a.b <= edge.height && !a.cut && a.lines <= 2, "label inside the stage: " + a.text);
+      for (const b of labels) {
+        if (a !== b) { assert.ok(a.r <= b.l + 0.5 || b.r <= a.l + 0.5 || a.b <= b.t + 0.5 || b.b <= a.t + 0.5, a.text + " over " + b.text); }
+      }
+    }
+    assert.equal(await noSideScroll(page), true);
+    assert.deepEqual(page.messages, []);
+    await shot(page, size.width + "-drawing");
+  }
+});
+
+test("the drawing is the same on every load", async (t) => {
+  const first = await inspect(await ready(t));
+  const second = await inspect(await ready(t));
+  assert.deepEqual(second.bodies, first.bodies);
+  assert.ok(first.bodies.length > 50);
+});
+
+test("what assistive technology gets: a named group with the summary as its description; the picture itself is hidden", async (t) => {
+  const page = await ready(t);
+  const stage = page.locator("#stage");
+  assert.equal(await stage.getAttribute("role"), "group");
+  assert.equal(await stage.getAttribute("tabindex"), "0");
+  assert.equal(await stage.getAttribute("aria-label"), "Cast members and the movies they appeared in");
+  assert.equal(await stage.getAttribute("aria-describedby"), "draw-summary draw-keys");
+  assert.equal(await page.locator("#draw-keys").evaluate((n) => n.textContent), "Arrow keys turn the view. Plus and minus zoom. Escape closes details.");
+  assert.equal(await page.locator("#draw-keys").isHidden(), true);
+  assert.equal(await page.locator("#stage canvas").getAttribute("aria-hidden"), "true");
+  assert.equal(await page.locator("#stage-labels").getAttribute("aria-hidden"), "true");
+  assert.equal(await page.locator("#details-body").getAttribute("aria-live"), "polite");
+  assert.equal(await page.locator("#draw-status").getAttribute("role"), "status");
+  assert.equal(await count(page, "#stage canvas"), 1);
+});
+
+test("size: a movie's disc area is in proportion to its box office, and the key's circles are the drawing's own scale", async (t) => {
+  for (const [size, rMax] of [[PHONE, 24], [DESK, 32]]) {
+    const page = await ready(t, { size, url: "?bar=25" });
+    const now = await inspect(page);
+    const revenue = await page.evaluate(() => Object.fromEntries(window.GILMORE_CAST.movies.map((m) => ["m" + m.id, m.revenue])));
+    const largest = Math.max(...Object.values(revenue));
+    const movies = now.bodies.filter((b) => b.kind === "m");
+    assert.ok(movies.length > 100);
+    for (const b of movies) {
+      const expected = rMax * now.scale * Math.sqrt(revenue[b.key] / largest);
+      assert.ok(Math.abs(b.r - expected) <= 0.006, b.key + ": " + b.r + " px, expected " + expected.toFixed(2));
+    }
+    const top = movies.reduce((a, b) => (a.r > b.r ? a : b));
+    assert.equal(revenue[top.key], largest);
+    assert.ok(top.r <= rMax + 0.01, "the largest movie is " + top.r + " px in radius at the starting view");
+    const smallest = movies.reduce((a, b) => (a.r < b.r ? a : b));
+    assert.ok(smallest.r < rMax * Math.sqrt(26e6 / largest) * now.scale + 0.2, "no floor: the smallest is " + smallest.r + " px");
+    // The key: three circles whose width is the diameter of a movie of that amount.
+    assert.equal(await page.locator(".key").getAttribute("aria-label"), "Key");
+    assert.deepEqual(await page.locator(".key-marks li").allInnerTexts(), ["Cast member", "Movie", "Movie under the setting, not counted"]);
+    assert.equal(await text(page, ".key-caption"), "Movie circle size is worldwide box office");
+    assert.deepEqual(await page.locator(".key-sizes li").allInnerTexts(), ["$100 million", "$500 million", "$2 billion"]);
+    const discs = await page.locator(".key-sizes .disc").evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().width));
+    [100e6, 500e6, 2e9].forEach((amount, i) => {
+      assert.ok(Math.abs(discs[i] - 2 * rMax * now.scale * Math.sqrt(amount / largest)) <= 0.02, "key disc " + i + " is " + discs[i]);
+    });
+    assert.ok(Math.abs((discs[1] * discs[1]) / (discs[0] * discs[0]) - 5) < 0.1, "five times the box office is five times the area");
+    assert.deepEqual(await page.locator(".key p").allInnerTexts(), [
+      "A line joins each movie to every cast member in it. A bigger movie circle means more worldwide box office.",
+      "Movie circle size is worldwide box office",
+      "The three circles match the drawing at the starting zoom. All cubes are the same size.",
+      "Billing is the place in the movie's cast list on The Movie Database, not the size of the part."]);
+    // Cubes are one size; zoom scales everything alike and leaves the key as it was.
+    assert.equal(new Set(now.bodies.filter((b) => b.kind === "p").map((b) => b.r)).size, 1);
+    await page.locator("#zoom-in").click();
+    const zoomed = await settled(page);
+    const again = zoomed.bodies.find((b) => b.key === top.key);
+    assert.ok(Math.abs(again.r / top.r - 1.5) < 0.01);
+    assert.deepEqual(await page.locator(".key-sizes .disc").evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().width)), discs);
+  }
+});
+
+test("a tap selects the body under it and fills the details; the view does not move; Close details clears it", async (t) => {
+  const page = await ready(t, { size: DESK });
+  if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+  assert.equal(await text(page, "#details-body"), "Select a circle for details.");
+  assert.equal(await page.locator("#close-details").isHidden(), true);
+  assert.equal(await text(page, 'label[for="go-to"]'), "Go to a cast member");
+  assert.equal(await page.locator("#go-to").inputValue(), "", "nothing is chosen for the reader");
+  const kirk = await idOf(page, "Sean Gunn");
+  const before = await inspect(page);
+  const after = await tapBody(page, "p" + kirk);
+  assert.deepEqual([after.turn, after.tilt, after.zoom], [before.turn, before.tilt, before.zoom]);
+  assert.deepEqual(after.bodies.find((b) => b.key === "p" + kirk).x, before.bodies.find((b) => b.key === "p" + kirk).x, "a tap never moves the view");
+  assert.equal(new URL(page.url()).hash, "#p" + kirk);
+
+  assert.equal(await text(page, "#details-body .card-name"), "Kirk Gleason, Mick");
+  assert.deepEqual(await page.locator("#details-body > p").allInnerTexts(), ["Kirk Gleason, Mick", "Sean Gunn", `139 episodes ${DOT} 9 hits`,
+    "The Wolf of Wall Street"].slice(0, 3).concat(await page.locator("#details-body .under").allInnerTexts()));
+  const lines = await page.locator("#details-body .card-list li").allInnerTexts();
+  assert.equal(lines.length, 9);
+  assert.equal(lines[0].replace(/\s+/g, " "), `Avengers: Endgame, 2019 ${DOT} $2.9 billion ${DOT} Billed 40th`);
+  assert.equal(await page.locator("#details-body .text-button").first().getAttribute("aria-label"), "Avengers: Endgame, 2019, show its cast members");
+  assert.equal(await page.locator("#go-to").inputValue(), String(kirk));
+  assert.equal(await page.locator("#close-details").innerText(), "Close details");
+  // Rings: 3 px on the selection, 2 px on each of his nine movies; they all carry a label.
+  const rings = await page.locator("#stage-labels .ring:not([hidden])").evaluateAll((nodes) => nodes.map((n) => [n.className, getComputedStyle(n).borderTopWidth]));
+  assert.deepEqual(rings.filter(([name]) => name === "ring picked"), [["ring picked", "3px"]]);
+  assert.equal(rings.filter(([name, width]) => name === "ring near" && width === "2px").length, 9);
+  const shown = new Set(after.bodies.filter((b) => b.labelled).map((b) => b.key));
+  assert.ok(shown.has("p" + kirk));
+  await shot(page, "1280-kirk-selected");
+
+  // A movie's title in the details selects the movie; the cast members in it are buttons back.
+  const thor = await movieId(page, "Thor: Love and Thunder");
+  await page.locator("#details-body .text-button", { hasText: "Thor: Love and Thunder, 2022" }).click();
+  assert.equal(new URL(page.url()).hash, "#m" + thor);
+  assert.deepEqual(await page.locator("#details-body > p").allInnerTexts(), ["Thor: Love and Thunder, 2022", "$761 million worldwide", "2 cast members"]);
+  const cast = page.locator("#details-body .card-list li");
+  assert.equal(await cast.count(), 2);
+  const sookie = cast.filter({ hasText: "Sookie St. James" });
+  assert.equal(await sookie.locator(".text-button").innerText(), "Sookie St. James");
+  assert.equal(await sookie.locator(".text-button").getAttribute("aria-label"), "Sookie St. James, show their movies");
+  assert.equal(await sookie.locator(".cast-detail").innerText(), `Melissa McCarthy ${DOT} 154 episodes ${DOT} Billed 23rd`);
+  assert.equal(await page.locator("#go-to").inputValue(), "");
+  // Chosen from the details, so the drawing brings it to the middle of the stage.
+  const centered = await settled(page);
+  const edge = await page.locator("#stage-view").boundingBox();
+  const at = centered.bodies.find((b) => b.key === "m" + thor);
+  assert.ok(Math.abs(at.x - edge.width / 2) < 1 && Math.abs(at.y - edge.height / 2) < 1, "Thor is at " + at.x + "," + at.y);
+  assert.equal(await count(page, "#stage-labels .ring.near:not([hidden])"), 2);
+  await cast.filter({ hasText: "Kirk Gleason" }).locator(".text-button").click();
+  assert.equal(await text(page, "#details-body .card-name"), "Kirk Gleason, Mick");
+
+  // The picker reaches a cast member without a precise tap.
+  const rory = await idOf(page, "Alexis Bledel");
+  await page.locator("#go-to").selectOption(String(rory));
+  assert.equal(new URL(page.url()).hash, "#p" + rory);
+  assert.deepEqual(await page.locator("#details-body > p").allInnerTexts(), ["Rory Gilmore", "Alexis Bledel", `157 episodes ${DOT} 1 hit`,
+    "The Sisterhood of the Traveling Pants 2, 2008, earned $44 million, under $100 million.",
+    "The Sisterhood of the Traveling Pants, 2005, earned $39 million, under $100 million."]);
+  // The movie the request named is drawn hollow beside her, with no line, and can be selected.
+  const hollow = (await inspect(page)).bodies.filter((b) => b.hollow);
+  assert.equal(hollow.length, 1);
+  await page.locator("#reset-view").click();
+  await tapBody(page, hollow[0].key);
+  assert.deepEqual(await page.locator("#details-body > p").allInnerTexts(), ["The Sisterhood of the Traveling Pants, 2005", "$39 million worldwide", "1 cast member",
+    "The Sisterhood of the Traveling Pants, 2005, earned $39 million, under $100 million."]);
+
+  await page.locator("#close-details").click();
+  assert.equal(await text(page, "#details-body"), "Select a circle for details.");
+  assert.equal(new URL(page.url()).hash, "");
+  await settled(page);
+  assert.equal(await count(page, "#stage-labels .ring:not([hidden])"), 0);
+  // A tap on empty space clears too.
+  await tapBody(page, "p" + kirk);
+  assert.equal(await page.locator("#close-details").isVisible(), true);
+  const view = await page.locator("#stage-view").boundingBox();
+  await page.mouse.click(view.x + 3, view.y + 3);
+  assert.equal(await text(page, "#details-body"), "Select a circle for details.");
+  assert.deepEqual(page.messages, []);
+});
+
+test("the episode picker changes who is drawn, not the lists; both settings live in the address", async (t) => {
+  const page = await ready(t);
+  assert.equal(await text(page, 'label[for="eps"]'), "Cast members with at least");
+  assert.deepEqual(await page.locator("#eps option").allInnerTexts(), ["1 episode", "5 episodes", "10 episodes", "50 episodes", "100 episodes"]);
+  assert.equal(await page.locator("#eps").inputValue(), "10");
+  const rows = await count(page, "#regular-rows .row");
+  const guests = await text(page, "#guests-total");
+  const drawn = (await inspect(page)).bodies.filter((b) => b.kind === "p").length;
+
+  await page.locator("#eps").selectOption("50");
+  assert.equal(new URL(page.url()).search, "?eps=50");
+  assert.equal(await text(page, "#draw-status"), "Showing cast members with 50 or more episodes and movies that earned $100 million or more worldwide.");
+  const fewer = await settled(page);
+  assert.ok(fewer.bodies.filter((b) => b.kind === "p").length < drawn);
+  assert.match(await text(page, "#draw-summary"), /^A drawing of \d+ cast members and \d+ movies, /);
+  assert.equal(await count(page, "#regular-rows .row"), rows, "the lists keep their own split at 10 episodes");
+  assert.equal(await text(page, "#guests-total"), guests);
+  assert.equal(await text(page, "#status"), "Showing movies that earned $100 million or more worldwide.");
+
+  await page.locator("#eps").selectOption("1");
+  assert.equal(await text(page, "#draw-status"), "Showing cast members with 1 or more episodes and movies that earned $100 million or more worldwide.");
+  await page.locator("#bar").selectOption("200");
+  assert.equal(new URL(page.url()).search, "?bar=200&eps=1");
+  await page.reload();
+  await page.waitForSelector("#app:not([hidden])");
+  await drew(page);
+  assert.deepEqual([await bar(page), await page.locator("#eps").inputValue()], ["200", "1"]);
+  await page.locator("#eps").selectOption("10");
+  assert.equal(new URL(page.url()).search, "?bar=200");
+  assert.deepEqual(page.messages, []);
+});
+
+test("an address the page did not write falls back to the defaults and selects nothing", async (t) => {
+  for (const url of ["?eps=999", "?eps=-1", "?eps=1e3", "?eps=%3Cimg%3E", "?eps[]=1", "?eps=10.5", "?eps=", "?cam=1,2,3&zoom=4", "#m1;alert(1)", "#mx",
+    "#m999999999999", "#p1;", "#person-sookie-st-james", "?eps=5&eps=50#m0"]) {
+    const page = await ready(t, { url });
+    assert.equal(await page.locator("#eps").inputValue(), url.startsWith("?eps=5&") ? "5" : "10", url);
+    assert.equal(await bar(page), "100", url);
+    assert.equal(await text(page, "#details-body"), "Select a circle for details.", url);
+    assert.equal(await page.title(), "Where the Gilmore Girls cast went", url);
+    assert.deepEqual(page.messages, [], url);
+  }
+});
+
+test("a movie or a cast member named in the address is selected and brought to the middle", async (t) => {
+  const probe = await ready(t);
+  if (!(await firstPull(probe))) { t.skip("data was refreshed"); return; }
+  const thor = await movieId(probe, "Thor: Love and Thunder");
+  const sookie = await idOf(probe, "Melissa McCarthy");
+  for (const [hash, name] of [["#m" + thor, "Thor: Love and Thunder, 2022"], ["#p" + sookie, "Sookie St. James"]]) {
+    const page = await ready(t, { url: hash });
+    assert.equal(await text(page, "#details-body .card-name"), name);
+    const now = await settled(page);
+    const edge = await page.locator("#stage-view").boundingBox();
+    const at = now.bodies.find((b) => b.key === hash.slice(1));
+    assert.ok(Math.abs(at.x - edge.width / 2) < 1 && Math.abs(at.y - edge.height / 2) < 1);
+    assert.equal(await page.evaluate(() => window.scrollY), 0, "the drawing is at the top; the page does not jump");
+    assert.equal(new URL(page.url()).hash, hash);
+  }
+  // A movie that is not drawn at this setting selects nothing.
+  const under = await ready(t, { url: "?bar=1000#m" + thor });
+  assert.equal(await text(under, "#details-body"), "Select a circle for details.");
+});
+
+test("the drag switch: off, a finger scrolls the page over the drawing; on, it turns the drawing and the page stays", async (t) => {
+  const page = await ready(t, { context: { hasTouch: true, isMobile: true } });
+  assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), true, "a touch screen");
+  const toggle = page.locator("#drag-switch");
+  const stage = page.locator("#stage");
+  const look = () => stage.evaluate((n) => ({ touch: getComputedStyle(n).touchAction, style: getComputedStyle(n).outlineStyle,
+    outline: getComputedStyle(n).outlineStyle === "none" ? "0px" : getComputedStyle(n).outlineWidth }));
+  assert.equal(await toggle.innerText(), "Drag to turn the view");
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false", "off on every load");
+  assert.deepEqual(await look(), { touch: "auto", outline: "0px", style: "none" });
+  assert.equal(await text(page, "#stage-hint"), HINT.touchOff);
+  assert.equal(await page.locator("#stage canvas").evaluate((n) => getComputedStyle(n).touchAction), "auto");
+  assert.equal(await page.locator('meta[name="viewport"]').getAttribute("content").then((c) => /user-scalable|maximum-scale/.test(c)), false);
+
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (fromY, toY, x) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
+    for (let step = 1; step <= 8; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + step * 6, y: fromY + (toY - fromY) * step / 8 }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(250);
+    return settled(page);
+  };
+  const edge = await stage.boundingBox();
+  const middle = edge.y + edge.height / 2;
+  const start = await inspect(page);
+  const scrolled = await swipe(middle, middle - 200, edge.x + 150);
+  assert.ok(await page.evaluate(() => window.scrollY) > 100, "the page scrolled under the finger");
+  assert.deepEqual([scrolled.turn, scrolled.tilt, scrolled.zoom], [start.turn, start.tilt, start.zoom], "and the drawing did not turn");
+
+  await toggle.click();
+  await page.evaluate(() => window.scrollTo(0, 0));     // the click may have brought the switch into view
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await toggle.innerText(), "Drag to turn the view", "the label never changes");
+  assert.deepEqual(await toggle.evaluate((b) => [getComputedStyle(b).fontWeight, getComputedStyle(b, "::before").content, getComputedStyle(b).backgroundColor]),
+    ["700", '""', "rgba(0, 0, 0, 0)"], "on: bold, with a drawn check mark, not filled");
+  assert.deepEqual(await look(), { touch: "none", outline: "3px", style: "solid" });
+  assert.equal(await text(page, "#stage-hint"), HINT.touchOn);
+  const box = await stage.boundingBox();
+  const turned = await swipe(box.y + box.height / 2, box.y + box.height / 2 - 120, box.x + 150);
+  assert.equal(await page.evaluate(() => window.scrollY), 0, "the page stayed");
+  assert.ok(Math.abs(turned.turn) > 5 && turned.tilt !== start.tilt, "the drawing turned to " + turned.turn + ", tilt " + turned.tilt);
+  // A drag that starts outside the stage still scrolls the page.
+  const below = await page.locator("#zoom-out").boundingBox();
+  await swipe(below.y + 10, below.y - 250, below.x + 20);
+  assert.ok(await page.evaluate(() => window.scrollY) > 100, "the page scrolls from the buttons");
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  // A tap still selects with the switch off or on, and Escape (with nothing selected) turns the switch off.
+  await page.locator("#reset-view").click();
+  await settled(page);
+  const cube = (await inspect(page)).bodies.find((b) => b.kind === "p" && b.labelled);
+  const view = await page.locator("#stage-view").boundingBox();
+  await page.touchscreen.tap(view.x + cube.x, view.y + cube.y);
+  assert.equal(await page.locator("#close-details").isVisible(), true, "a tap selects");
+  await stage.focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#close-details").isHidden(), true, "Escape closes the details first");
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(await look(), { touch: "auto", outline: "2px", style: "solid" }, "off again; the 2 px ring is the keyboard focus");
+  assert.deepEqual(page.messages, []);
+});
+
+test("with a mouse: a drag always turns the drawing; the wheel scrolls the page unless Ctrl is held or the switch is on", async (t) => {
+  const page = await ready(t, { size: DESK });
+  assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), false);
+  assert.equal(await page.locator("#drag-switch").innerText(), "Scroll to zoom");
+  assert.equal(await text(page, "#stage-hint"), HINT.mouseOff);
+  const edge = await page.locator("#stage-view").boundingBox();
+  const cx = edge.x + edge.width / 2, cy = edge.y + edge.height / 2;
+  const start = await inspect(page);
+
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 80, cy + 30, { steps: 6 });
+  await page.mouse.up();
+  const dragged = await settled(page);
+  assert.ok(Math.abs(dragged.turn - start.turn) > 5, "turned by a mouse drag to " + dragged.turn);
+  assert.equal(await text(page, "#details-body"), "Select a circle for details.", "a drag is not a tap");
+
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(150);
+  assert.ok(await page.evaluate(() => window.scrollY) > 100, "a plain wheel scrolls the page");
+  assert.equal((await settled(page)).zoom, dragged.zoom);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  const zoomed = await settled(page);
+  assert.ok(zoomed.zoom > dragged.zoom, "Ctrl and the wheel zoom the drawing: " + zoomed.zoom);
+  assert.equal(await page.evaluate(() => window.scrollY), 0);
+
+  await page.locator("#drag-switch").click();
+  assert.equal(await text(page, "#stage-hint"), HINT.mouseOn);
+  await page.locator("#stage-view").scrollIntoViewIfNeeded();
+  const now = await page.locator("#stage-view").boundingBox();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(150);
+  const out = await settled(page);
+  assert.ok(out.zoom < zoomed.zoom, "with the switch on, a plain wheel zooms");
+  assert.equal(await page.evaluate(() => window.scrollY), scrollBefore, "and the page stays");
+  assert.deepEqual(page.messages, []);
+});
+
+test("buttons and keys: fixed steps, limits that say so, Reset, and no frame drawn unless something changed", async (t) => {
+  const page = await ready(t);
+  // A real click each time. force: a button at its limit says so with aria-disabled and must still take the click quietly.
+  const press = async (id, times = 1) => { for (let i = 0; i < times; i++) { await page.locator("#" + id).click({ force: true }); } return settled(page); };
+  const disabled = (id) => page.locator("#" + id).getAttribute("aria-disabled");
+  assert.deepEqual(await page.locator(".controls .plain-button").allInnerTexts(),
+    [await page.locator("#drag-switch").innerText(), "Zoom in", "Zoom out", "Reset view", "Turn left", "Turn right", "Tilt up", "Tilt down"]);
+  assert.equal(await count(page, ".controls button"), 8, "eight real buttons");
+  const start = await inspect(page);
+
+  assert.equal((await press("turn-right", 6)).turn, -90, "six presses of 15 degrees");
+  assert.equal(Math.abs((await press("turn-right", 6)).turn), 180);
+  assert.equal((await press("turn-left", 12)).turn, 0);
+  assert.equal((await press("tilt-up", 6)).tilt, 80, "six presses of 10 degrees reach the limit");
+  assert.equal(await disabled("tilt-up"), "true");
+  assert.equal((await press("tilt-up")).tilt, 80, "and stay there");
+  assert.equal((await press("tilt-down", 16)).tilt, -80);
+  assert.equal(await disabled("tilt-down"), "true");
+  assert.equal(await disabled("tilt-up"), "false");
+  assert.equal(await page.locator("#tilt-down").isVisible(), true, "a button at its limit stays in place");
+
+  assert.equal((await press("zoom-in")).zoom, 1.5);
+  assert.equal((await press("zoom-in", 5)).zoom, 8, "zoom stops at 8 times");
+  assert.equal(await disabled("zoom-in"), "true");
+  assert.equal((await press("zoom-out", 9)).zoom, 0.5, "and at half");
+  assert.equal(await disabled("zoom-out"), "true");
+  const reset = await press("reset-view");
+  assert.deepEqual([reset.turn, reset.tilt, reset.zoom], [0, 20, 1]);
+  assert.deepEqual(reset.bodies.map((b) => [b.x, b.y]), start.bodies.map((b) => [b.x, b.y]), "Reset is the starting view exactly");
+
+  // The same from the keyboard, with the stage focused; Tab leaves it.
+  await page.locator("#stage").focus();
+  const scrollAt = await page.evaluate(() => window.scrollY);
+  const key = async (name) => { await page.keyboard.press(name); return settled(page); };
+  assert.equal((await key("ArrowRight")).turn, -15);
+  assert.equal((await key("ArrowLeft")).turn, 0);
+  assert.equal((await key("ArrowUp")).tilt, 30);
+  assert.equal((await key("ArrowDown")).tilt, 20);
+  assert.equal((await key("+")).zoom, 1.5);
+  assert.equal((await key("-")).zoom, 1);
+  await key("ArrowUp");
+  assert.deepEqual(await key("0").then((now) => [now.turn, now.tilt, now.zoom]), [0, 20, 1]);
+  assert.equal(await page.evaluate(() => window.scrollY), scrollAt, "arrow keys on the stage do not scroll the page");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "drag-switch", "Tab leaves the stage");
+
+  // Nothing is drawn while nothing changes: no loop.
+  const idle = (await inspect(page)).frames;
+  await page.waitForTimeout(1200);
+  assert.equal((await inspect(page)).frames, idle, "no frame in 1.2 idle seconds");
+  await press("turn-left");
+  assert.equal((await inspect(page)).frames, idle + 1, "one change, one frame");
+  // Scrolled out of sight, a change draws nothing until the stage is back on screen.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(200);
+  await page.evaluate(() => document.getElementById("turn-left").click());
+  await page.waitForTimeout(300);
+  assert.equal((await inspect(page)).frames, idle + 1, "no frame while the stage is off the screen");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForFunction((n) => window.GilmoreCastPage.inspect().frames === n, idle + 2);
+  assert.equal((await inspect(page)).turn, 30);
+  assert.deepEqual(page.messages, []);
+});
+
+test("search in the drawing: what does not match goes; one match is selected; no match says so", async (t) => {
+  const page = await ready(t, { size: DESK });
+  if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+  const all = (await inspect(page)).bodies.length;
+  await page.locator("#find").fill("guardians of");
+  const found = await settled(page);
+  assert.equal(found.bodies.filter((b) => b.kind === "m").length, 3, "the three Guardians movies");
+  assert.equal(found.bodies.filter((b) => b.kind === "p").length, 2, "and the two cast members in them");
+  assert.ok(found.bodies.length < all);
+  assert.equal(await text(page, "#draw-extra"), "Showing 2 of 26 cast members. 18 cast members have no movie at this setting.");
+  assert.equal(await count(page, "#stage-labels .ring.found:not([hidden])"), 3);
+  assert.equal(found.bodies.filter((b) => b.kind === "m" && b.labelled).length, 3, "matches are labelled");
+  await shot(page, "1280-search-guardians");
+
+  await page.locator("#find").fill("lorelai");
+  await settled(page);
+  assert.equal(await text(page, "#details-body .card-name"), "Lorelai Gilmore", "the one match is selected");
+  assert.match(new URL(page.url()).hash, /^#p\d+$/);
+
+  await page.locator("#find").fill("zzzzqq");
+  await settled(page);
+  assert.equal(await text(page, "#stage-note-text"), NO_MATCH);
+  assert.equal(await page.locator("#stage-note").isVisible(), true);
+  assert.equal(await text(page, "#draw-summary"), "", "no summary of nothing");
+  assert.equal(await text(page, "#details-body"), "Select a circle for details.");
+  assert.equal((await inspect(page)).bodies.length, 0);
+  await page.locator("#find").fill("");
+  assert.equal((await settled(page)).bodies.length, all);
+  assert.equal(await page.locator("#stage-note").isHidden(), true);
+  assert.deepEqual(page.messages, []);
+});
+
+test("the cap: 40 cast members at a time; Show more adds a group outside and moves nothing already drawn", async (t) => {
+  const page = await ready(t, { size: DESK, url: "?eps=1" });
+  if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+  const first = await inspect(page);
+  assert.equal(first.bodies.filter((b) => b.kind === "p").length, 40);
+  assert.ok(first.bodies.length <= 2000 && first.lines <= 10000);
+  assert.equal(await text(page, "#draw-extra"), "Showing 40 of 364 cast members, the 40 with the most hits. 330 cast members have no movie at this setting.");
+  const more = page.locator("#draw-more");
+  assert.equal(await more.innerText(), "Show 40 more cast members");
+  await page.locator("#zoom-in").click();
+  await page.locator("#turn-left").click();
+  const before = await settled(page);
+  await tapBody(page, before.bodies.find((b) => b.kind === "p" && b.x > 100 && b.x < 500 && b.y > 100 && b.y < 400).key);
+  const selected = new URL(page.url()).hash;
+
+  await more.click();
+  const after = await settled(page);
+  assert.equal(after.bodies.filter((b) => b.kind === "p").length, 80);
+  assert.deepEqual([after.turn, after.tilt, after.scale], [before.turn, before.tilt, before.scale], "the view stays where the reader put it");
+  const now = new Map(after.bodies.map((b) => [b.key, b]));
+  for (const b of before.bodies) {
+    assert.deepEqual([now.get(b.key).x, now.get(b.key).y, now.get(b.key).r], [b.x, b.y, b.r], b.key + " did not move");
+  }
+  assert.equal(new URL(page.url()).hash, selected, "the selection stays");
+  assert.equal(await text(page, "#draw-extra"), "Showing 80 of 364 cast members, the 80 with the most hits. 330 cast members have no movie at this setting.");
+  assert.match(await text(page, "#draw-summary"), /^A drawing of 80 cast members and \d+ movies, /);
+  assert.equal(await count(page, "#stage-labels .label") <= 150, true);
+  assert.equal(await count(page, "#go-to option"), 81);
+  // Changing a setting starts again from the first 40.
+  await page.locator("#bar").selectOption("200");
+  assert.equal((await settled(page)).bodies.filter((b) => b.kind === "p").length, 40);
+  assert.deepEqual(page.messages, []);
+});
+
+test("only movies with two or more cast members: the switch, and what the stage says when nothing is left", async (t) => {
+  const page = await ready(t);
+  if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+  const toggle = page.locator("#shared-only");
+  assert.equal(await toggle.innerText(), "Only movies with two or more cast members");
+  assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+  await toggle.click();
+  assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await toggle.innerText(), "Only movies with two or more cast members", "the label never changes");
+  const shared = await settled(page);
+  assert.deepEqual([shared.bodies.filter((b) => b.kind === "p").length, shared.bodies.filter((b) => b.kind === "m").length], [5, 5]);
+  assert.equal(await text(page, "#draw-summary"), "A drawing of 5 cast members and 5 movies, with a line from each movie to every cast member in it. 5 movies have two or more cast members. The lists have the same information.");
+  assert.equal(new URL(page.url()).search, "", "the switch is not in the address");
+
+  // $1 billion: no movie there has two of the regulars.
+  await page.locator("#bar").selectOption("1000");
+  await settled(page);
+  assert.equal(await text(page, "#stage-note-text"), "No movie has two or more cast members at these settings.");
+  assert.deepEqual(await page.locator("#stage-note .plain-button:not([hidden])").allInnerTexts(), ["Show 5 or more episodes", "Show $500 million or more"]);
+  assert.equal((await inspect(page)).bodies.length, 0);
+  assert.equal(await toggle.isVisible(), true, "the switch itself is the way back");
+  await page.locator("#note-dollars").click();
+  assert.equal(await bar(page), "500");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "draw-status", "focus moves to the status sentence");
+  assert.equal(await page.locator("#stage-note").isHidden(), true);
+  assert.ok((await settled(page)).bodies.length > 0);
+
+  // Nobody at this episode setting has a hit: the sentence names both settings and offers the steps down.
+  await toggle.click();
+  await page.locator("#bar").selectOption("1000");
+  await page.locator("#eps").selectOption("100");
+  const top = await settled(page);
+  if (top.bodies.length === 0) {
+    assert.equal(await text(page, "#stage-note-text"), "No cast member with 100 or more episodes has a movie that earned $1 billion or more worldwide.");
+  }
+  const none = await ready(t, { url: "?eps=100", replace: { "data/cast.js": (body) => body.replace(/"revenue":\d+/g, '"revenue":null') } , stage: false });
+  await none.waitForSelector("#stage-note:not([hidden])");
+  assert.equal(await text(none, "#stage-note-text"), "No cast member with 100 or more episodes has a movie that earned $100 million or more worldwide.");
+  assert.deepEqual(await none.locator("#stage-note .plain-button:not([hidden])").allInnerTexts(), ["Show 50 or more episodes", "Show $50 million or more"]);
+  await none.locator("#note-episodes").click();
+  assert.equal(await none.locator("#eps").inputValue(), "50");
+  assert.equal(await none.evaluate(() => document.activeElement.id), "draw-status");
+  const lowest = await ready(t, { url: "?eps=1&bar=25", replace: { "data/cast.js": (body) => body.replace(/"revenue":\d+/g, '"revenue":null') }, stage: false });
+  await lowest.waitForSelector("#stage-note:not([hidden])");
+  assert.equal(await text(lowest, "#stage-note-text"), "No cast member with 1 or more episodes has a movie that earned $25 million or more worldwide.");
+  assert.equal(await count(lowest, "#stage-note .plain-button:not([hidden])"), 0, "no step lower than the lowest");
+  assert.deepEqual(page.messages.concat(none.messages, lowest.messages), []);
+});
+
+test("more than the ceilings allow: nothing is drawn, the stage says so, and the lists carry on", async (t) => {
+  // Forty cast members with sixty movies each, every one a hit at $100 million and none at $200 million: 2,440 bodies, over the 2,000 ceiling.
+  const crowd = () => {
+    const people = [], movies = [];
+    for (let p = 1; p <= 40; p++) {
+      people.push({ id: p, name: "Actor " + p, episodes: 20, characters: ["Part " + p] });
+      for (let m = 1; m <= 60; m++) { movies.push({ id: p * 1000 + m, title: "Movie " + p + "-" + m, year: 2000, revenue: 15e7 + m, cast: [[p, 0]] }); }
+    }
+    return "window.GILMORE_CAST = " + JSON.stringify({ source: "The Movie Database", fetched: "2026-12-08", tv_ids: [4586, 68799], people, movies }) + ";";
+  };
+  const page = await ready(t, { replace: { "data/cast.js": crowd }, stage: false });
+  await page.waitForSelector("#stage-note:not([hidden])");
+  assert.equal(await text(page, "#stage-note-text"), "40 cast members and 2,400 movies are too many to draw at once.");
+  assert.deepEqual(await page.locator("#stage-note .plain-button:not([hidden])").allInnerTexts(), ["Show 50 or more episodes", "Show $200 million or more"]);
+  assert.equal(await page.locator("#note-lists").innerText(), "Go to the regular and guest lists");
+  const now = await inspect(page);
+  assert.deepEqual([now.bodies.length, now.lines], [0, 0], "no body and no line was made");
+  assert.equal(await count(page, "#stage-labels .label"), 0);
+  assert.equal(await text(page, "#draw-summary"), "");
+  assert.equal(await count(page, "#regular-rows .row"), 40, "the lists are whole");
+  await page.locator("#note-dollars").click();
+  assert.equal(await bar(page), "200");
+  assert.equal(await text(page, "#stage-note-text"), "No cast member with 10 or more episodes has a movie that earned $200 million or more worldwide.");
+  assert.equal(await page.locator("#note-lists").isHidden(), true);
+  assert.deepEqual(page.messages, []);
+});
+
+test("when the browser will not start the drawing, a text block stands in and the lists work", async (t) => {
+  // Started without the GPU, Chromium renders in software, which the drawing refuses.
+  const plain = await chromium.launch();
+  t.after(() => plain.close());
+  const page = await ready(t, { using: plain, stage: false });
+  await page.waitForSelector("#draw-fallback:not([hidden])");
+  assert.deepEqual(await page.locator("#draw-fallback p").allInnerTexts(),
+    ["The drawing cannot be shown in this browser. The lists below show the same cast members and movies.", "Go to the regular and guest lists"]);
+  assert.equal(await page.locator("#draw-fallback a").getAttribute("href"), "#lists");
+  for (const gone of ["#stage", "#eps", "#draw-status", ".summary", ".controls", ".key", "#details", "#shared-only", "#lists > .sub", "#guests .back"]) {
+    assert.equal(await page.locator(gone).first().isHidden(), true, gone + " is not shown");
+  }
+  for (const kept of ["#drawing-heading", "#bar", "#find", "#lists-heading", "#regular-rows .row", "#include-guests"]) {
+    assert.equal(await page.locator(kept).first().isVisible(), true, kept + " is shown");
+  }
+  assert.equal(await count(page, "canvas"), 0);
+  assert.equal(await page.evaluate(() => window.GilmoreCastPage.inspect()), null);
+  await page.locator("#bar").selectOption("500");
+  assert.equal(await text(page, "#status"), "Showing movies that earned $500 million or more worldwide.");
+  await page.locator("#find").fill("kirk");
+  assert.equal(await count(page, "#regular-rows .row"), 1);
+  assert.equal(await noSideScroll(page), true);
+  assert.deepEqual(page.messages, [], "nothing thrown, nothing logged");
+  assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /WebGL|3D|graphics|hardware|support/);
+  await shot(page, "390-no-drawing");
+
+  // A cast member named in the address goes to their row in the lists instead.
+  const kirk = await idOf(page, "Sean Gunn");
+  const linked = await ready(t, { using: plain, stage: false, url: "#p" + kirk });
+  await linked.waitForFunction(() => document.activeElement.tagName === "SUMMARY");
+  assert.equal(await linked.evaluate(() => document.activeElement.closest("details").querySelector(".lead-name").textContent), "Kirk Gleason, Mick");
+});
+
+test("when the drawing's files do not arrive or are not the files that were published, the lists still render", async (t) => {
+  const cases = [
+    ["a vendored file is missing", { "vendor/three/three.core.js": null }],
+    ["the controls file is missing", { "vendor/three/OrbitControls.js": null }],
+    ["stage.js is missing", { "stage.js": null }],
+    ["stage.js was altered after its integrity value was written", { "stage.js": (body) => body + "\n// changed" }],
+    ["a vendored file arrives broken", { "vendor/three/OrbitControls.js": () => "export { nothing here" }],
+    ["a vendored file throws as it starts", { "vendor/three/OrbitControls.js": () => "throw new Error('broken'); export const OrbitControls = null;" }],
+  ];
+  for (const [what, replace] of cases) {
+    const page = await ready(t, { replace, stage: false });
+    await page.waitForSelector("#draw-fallback:not([hidden])");
+    assert.equal(await count(page, "#regular-rows .row") > 5, true, what);
+    assert.equal(await page.locator("#stage").isHidden(), true, what);
+    // A file that is missing or altered is refused before any of it runs. One that arrives broken is the
+    // browser's own error to report; the page still falls back and nothing of the page's own throws.
+    const uncaught = page.messages.filter((m) => m.startsWith("pageerror"));
+    if (/broken|throws/.test(what)) { assert.equal(uncaught.length, 1, what); } else { assert.deepEqual(uncaught, [], what + ": nothing uncaught"); }
+    assert.equal(await page.locator("#guests-more").isVisible(), true, what);
+  }
+});
+
+test("when the browser drops the drawing: a line and a button, the view comes back, and after three tries the text block", async (t) => {
+  const page = await ready(t, { size: DESK });
+  await page.locator("#turn-right").click();
+  await page.locator("#zoom-in").click();
+  const before = await settled(page);
+  // The test, not the page, asks the browser to drop the context.
+  const lose = () => page.evaluate(() => {
+    const gl = document.querySelector("#stage canvas").getContext("webgl2");
+    window.dropped = gl.getExtension("WEBGL_lose_context");
+    window.dropped.loseContext();
+  });
+  await lose();
+  await page.waitForSelector("#stage-note:not([hidden])");
+  assert.equal(await text(page, "#stage-note-text"), "The drawing stopped. Reload the page to draw it again.");
+  assert.equal(await page.locator("#note-again").innerText(), "Try again");
+  assert.equal(await page.evaluate(() => window.GilmoreCastPage.inspect()), null);
+  assert.equal(await count(page, "#regular-rows .row") > 5, true, "the page is still there");
+  const frozen = await page.evaluate(() => new Promise((done) => { let n = 0; const tick = () => { n += 1; if (n < 5) { requestAnimationFrame(tick); } else { done(true); } }; tick(); }));
+  assert.equal(frozen, true);
+
+  await page.locator("#note-again").click();
+  await drew(page);
+  const back = await settled(page);
+  assert.equal(await page.locator("#stage-note").isHidden(), true);
+  assert.deepEqual([back.turn, back.tilt, back.zoom], [before.turn, before.tilt, before.zoom], "the view the reader had");
+  assert.equal(back.bodies.length, before.bodies.length);
+  assert.equal(await count(page, "#stage canvas"), 1);
+
+  // Twice more it comes back; the fourth time the page stops trying and the lists are the page.
+  for (let again = 0; again < 2; again++) {
+    await lose();
+    await page.waitForSelector("#stage-note:not([hidden])");
+    await page.locator("#note-again").click();
+    await drew(page);
+  }
+  await lose();
+  await page.waitForSelector("#stage-note:not([hidden])");
+  await page.locator("#note-again").click();
+  await page.waitForSelector("#draw-fallback:not([hidden])");
+  assert.equal(await page.locator("#stage").isHidden(), true);
+  assert.deepEqual(page.messages.filter((m) => m.startsWith("pageerror")), []);
+});
+
+test("the drawing leaves the data file's records as they were, and asks the page for no new request", async (t) => {
+  const page = await ready(t, { size: DESK, url: "?eps=1" });
+  await page.locator("#draw-more").click();
+  await page.locator("#eps").selectOption("5");
+  await page.locator("#find").fill("a");
+  await settled(page);
+  const keys = await page.evaluate(() => [[...new Set(window.GILMORE_CAST.people.map((p) => Object.keys(p).join()))], [...new Set(window.GILMORE_CAST.movies.map((m) => Object.keys(m).join()))]]);
+  assert.deepEqual(keys, [["id,name,episodes,characters"], ["id,title,year,revenue,cast"]]);
+  assert.deepEqual([...new Set(page.requested)].sort(), OWN_FILES);
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]), [0, 0, ""]);
+  assert.deepEqual(page.messages, []);
+});
+
+test("390 px with the drawing in its widest states, 320 px, 200% text, dark, and reduced motion: no sideways scroll, nothing cut", async (t) => {
+  const states = [
+    { url: "?eps=1&bar=25", size: PHONE }, { url: "", size: { width: 320, height: 700 } }, { url: "", size: PHONE, zoom: true },
+    { url: "", size: PHONE, dark: true }, { url: "", size: PHONE, context: { reducedMotion: "reduce" } },
+  ];
+  for (const state of states) {
+    const page = await ready(t, state);
+    if (state.zoom) { await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; }); }
+    const cube = (await settled(page)).bodies.find((b) => b.kind === "p");
+    await tapBody(page, cube.key);
+    await page.locator("#drag-switch").click();
+    assert.equal(await noSideScroll(page), true, JSON.stringify(state));
+    const cut = await page.evaluate(() => [...document.querySelectorAll(".controls .plain-button, #shared-only, #close-details, #details-body *, .key li, .key p, .stage-hint, .summary, label")]
+      .filter((n) => n.offsetParent && n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== "inline").map((n) => n.id || n.className));
+    assert.deepEqual(cut, [], JSON.stringify(state));
+    assert.ok((await page.locator("#stage-labels .label").evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).fontSize))).every((s) => s === "14px"));
+    if (state.dark) {
+      assert.equal(await page.locator("#stage-view").evaluate((n) => getComputedStyle(n).getPropertyValue("--draw-movie").trim()), "#338ced");
+    }
+    if (state.context) {
+      // Reduced motion: a button step lands at once, with no frames in between.
+      const frames = (await inspect(page)).frames;
+      await page.locator("#turn-left").click();
+      const now = await settled(page);
+      assert.equal(now.frames, frames + 1);
+    }
+    assert.deepEqual(page.messages, [], JSON.stringify(state));
+  }
 });

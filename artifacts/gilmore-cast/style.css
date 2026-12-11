@@ -1,6 +1,7 @@
 /* Where the Gilmore Girls cast went. All styles live here (the page's policy allows no inline styles).
  * Colors are roles; the dark values are chosen for the dark surface, not inverted from the light ones.
- * The hit bar is the only graphic: its fill is the series color, and all text uses the ink roles. */
+ * Two graphics: the drawing (movies blue, cast members green, told apart by shape first: sphere and cube)
+ * and the hit bar in the lists. All text uses the ink roles. stage.js reads the --draw-* values from here. */
 
 :root {
   color-scheme: light dark;
@@ -10,10 +11,15 @@
   --rule: #e7e7e7;        /* hairline separators */
   --baseline: #c2c2c2;    /* the bar's zero line */
   --border: #767676;      /* control outlines, 3:1 or better on the surface */
-  --accent: #1757ac;      /* links, the selected option, the focus ring */
+  --accent: #1757ac;      /* links, the focus ring, the outline while dragging turns the drawing */
   --on-accent: #ffffff;
   --series: #257de0;      /* the hit bar */
   --flash: #e6f1fe;      /* the brief highlight on a row a link led to */
+  --draw-movie: #257de0;    /* a movie's sphere */
+  --draw-cast: #008a17;     /* a cast member's cube */
+  --draw-ring: #0e3d7e;     /* the ring that keeps a small movie visible, and the hollow movie's outline */
+  --draw-line: #767676;     /* a line from a movie to a cast member */
+  --draw-line-dim: #c2c2c2; /* the same line while something else is selected */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +34,11 @@
     --on-accent: #0b0b0b;
     --series: #338ced;
     --flash: #102a4d;
+    --draw-movie: #338ced;
+    --draw-cast: #0aac23;
+    --draw-ring: #9dc8f7;
+    --draw-line: #8a8a8a;
+    --draw-line-dim: #474747;
   }
 }
 
@@ -57,6 +68,7 @@ ul, ol { padding: 0; list-style: none; }
 
 h1 { font-size: 1.5rem; line-height: 1.2; }
 h2 { font-size: 1.25rem; line-height: 1.25; }
+.list-heading { font-size: 1.125rem; line-height: 1.25; }
 
 a { color: var(--accent); }
 
@@ -67,41 +79,123 @@ a { color: var(--accent); }
   border-radius: 2px;
 }
 
-.sub, .note, .status, .none, .column-head, .find-status, footer p { color: var(--muted); font-size: 0.875rem; }
+.sub, .note, .status, .none, .column-head, .find-status, .summary, footer p { color: var(--muted); font-size: 0.875rem; }
 .none { color: var(--ink); padding: 12px 0; }
 .notice { padding: 24px 0; }
 
-/* ---- jump line */
+/* ---- the two settings: native pickers, one above the other */
 
-.jump { display: flex; flex-wrap: wrap; column-gap: 16px; }
-.jump a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; }
-
-/* ---- the setting */
-
-.setting { border: 0; margin: 0; padding: 0; min-width: 0; }
-.setting legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
-/* Three across on a phone, six across on a wide screen, fewer when the text is enlarged. */
-.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 8px; }
-.option { position: relative; }
-.option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.option label {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 4px;
+.field { margin-top: 6px; }
+.field label { display: block; margin-bottom: 2px; font-weight: 600; }
+.field select {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;      /* 16 px: no zoom on focus in iOS Safari */
+}
+.status { margin-top: 6px; }
+.summary { margin-top: 2px; }
+.summary a, .back a, .fallback a, .stage-note a { position: relative; }
+.summary a::before, .back a::before, .fallback a::before, .stage-note a::before { content: ""; position: absolute; inset: -12px 0; }   /* a 44 px tap height */
+
+/* ---- the drawing */
+
+#drawing { margin-top: 8px; }
+/* In the page's flow, never taller than the screen. Dragging over it scrolls the page until the reader turns dragging on. */
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 360px;                              /* where svh is not understood */
+  height: clamp(300px, 48svh, 480px);
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: auto;
+}
+.stage.dragging { touch-action: none; outline: 3px solid var(--accent); outline-offset: 0; }
+.stage-view { position: relative; flex: 1 1 auto; min-height: 0; }
+.stage-view canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.stage-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.stage-hint { padding: 4px 8px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.875rem; }
+.stage-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.stage-note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
+/* Labels are text over the canvas: 14 px at every zoom, with a halo in the surface color so a line under them never cuts a letter. */
+.label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 18px;
   text-align: center;
+  text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface);
 }
-.option input:checked + label {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 700;
-}
-.option input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
-.status { margin-top: 8px; }
+.label span { display: block; white-space: nowrap; }
+.label.strong { font-weight: 700; }
+.label.after { text-align: left; }
+.label.before { text-align: right; }
+.ring { position: absolute; left: 0; top: 0; border: 3px solid var(--ink); border-radius: 50%; }
+.ring.near { border-width: 2px; }
+
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 8px; margin-top: 8px; }
+.controls.four { grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
+.controls .plain-button { min-width: 0; padding: 4px 6px; overflow-wrap: anywhere; }
+.controls .toggle { grid-column: 1 / -1; margin-top: 0; }
+.controls .toggle[aria-pressed="true"] { padding: 3px 5px; }
+.plain-button[aria-disabled="true"] { border-color: var(--rule); color: var(--muted); cursor: default; }
+
+.key { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.key-marks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.key-marks li { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.mark { flex: none; width: 14px; height: 14px; }
+.mark.cast { background: var(--draw-cast); }
+.mark.movie { border-radius: 50%; background: var(--draw-movie); }
+.mark.under { border: 2px solid var(--draw-ring); border-radius: 50%; }
+.key-caption { margin-top: 8px; font-size: 0.875rem; font-weight: 600; }
+.key-sizes { display: flex; align-items: flex-end; gap: 16px; margin-top: 4px; }
+.key-sizes li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.disc { display: block; border-radius: 50%; background: var(--draw-movie); }
+.key .note { margin-top: 4px; }
+
+/* The details sit under the drawing, in the page, and keep five lines of room so the page below does not jump. */
+.details { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--rule); }
+.details-top .field { margin-top: 4px; }
+#close-details { display: block; margin: 8px 0 0 auto; }
+.details-body { min-height: 7rem; margin-top: 8px; overflow-wrap: anywhere; }
+.card-name { font-weight: 700; }
+.card-line { color: var(--muted); font-size: 0.875rem; }
+.card-count { margin-top: 2px; font-size: 0.875rem; font-weight: 600; }
+.card-list li { padding: 6px 0; }
+.card-list .rest { color: var(--muted); font-size: 0.875rem; }
+.details .cast-detail { display: block; }
+.details .under { padding-top: 6px; color: var(--muted); font-size: 0.875rem; }
+
+.fallback { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.fallback p + p { margin-top: 12px; }
+.back { margin-top: 16px; font-size: 0.875rem; }
+#shared-only { margin-top: 0; }
+
+/* Without the drawing (this browser cannot show it) everything that only speaks of it goes too. */
+.no-drawing .draw-only { display: none !important; }
 
 /* ---- sections */
 
@@ -173,7 +267,7 @@ section { margin-top: 20px; }
 .plain-button.wide { display: block; width: 100%; margin-top: 12px; }
 .toggle { margin-top: 8px; }
 /* On: still an outline button. A heavier outline, bold text and a drawn check mark say it is on;
-   aria-pressed says the same to a screen reader. The one filled control on the page is the chosen setting. */
+   aria-pressed says the same to a screen reader. No control on the page is a filled block. */
 .toggle[aria-pressed="true"] { border-width: 2px; padding: 3px 15px; font-weight: 700; }
 .toggle[aria-pressed="true"]::before {
   content: "";
@@ -190,11 +284,11 @@ section { margin-top: 20px; }
 
 .movie { padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .movie-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
-.movie .title { font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.movie .title { font-size: 1rem; line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; }
 .cast-count { font-size: 0.875rem; font-weight: 600; margin-top: 2px; }
 .cast li { padding: 6px 0; overflow-wrap: anywhere; }
 .cast-detail { display: block; color: var(--muted); font-size: 0.875rem; }
-.person-link {
+.person-link, .text-button {
   position: relative;
   padding: 0;
   border: 0;
@@ -205,7 +299,7 @@ section { margin-top: 20px; }
   text-decoration: underline;
   cursor: pointer;
 }
-.person-link::before { content: ""; position: absolute; inset: -11px 0; }   /* a 44 px tap height; the line keeps its own */
+.person-link::before, .text-button::before { content: ""; position: absolute; inset: -11px 0; }   /* a 44 px tap height; the line keeps its own */
 
 .unknown { margin-top: 24px; }
 .unknown > summary { padding: 13px 0; cursor: pointer; }
@@ -216,7 +310,7 @@ section { margin-top: 20px; }
 
 /* ---- search */
 
-.search { margin: 4px 0 12px; }
+.search { margin: 16px 0 12px; }
 .search label { display: block; margin-bottom: 4px; font-weight: 600; }
 .search input {
   display: block;
@@ -245,10 +339,14 @@ footer p { margin-bottom: 6px; }
 @media (min-width: 640px) {
   .track { width: 160px; }
   .zero-list { columns: 2; column-gap: 24px; }
+  /* Room for the switch beside the three view buttons: two rows of four. */
+  .controls, .controls.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .controls .toggle { grid-column: auto; }
 }
 @media (min-width: 900px) {
   h1 { font-size: 2rem; }
   main { padding-top: 32px; }
+  .stage { height: 560px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -257,5 +355,5 @@ footer p { margin-bottom: 6px; }
 
 @media (forced-colors: active) {
   .bar { background: CanvasText; }
-  .option input:checked + label { border-width: 3px; }
+  .mark.cast, .mark.movie, .disc { background: CanvasText; }
 }

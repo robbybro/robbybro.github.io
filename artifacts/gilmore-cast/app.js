@@ -1,210 +1,27 @@
-/* Where the Gilmore Girls cast went.
+/* Where the Gilmore Girls cast went: the page.
  *
- * Reads window.GILMORE_CAST (data/cast.js, written by model/fetch.py) and renders three lists.
- * Every number on the page is computed here from that file. Strings in it are community-edited
- * and untrusted: they reach the page through textContent only, and are never used as markup,
- * a selector, an id, a class name or a URL.
+ * Reads window.GILMORE_CAST (data/cast.js, written by model/fetch.py). Every number on the page is
+ * computed from that file by logic.js. Strings in it are community-edited and untrusted: they reach
+ * the page through textContent only, and are never used as markup, a selector, an id, a class name or a URL.
+ *
+ * Two views of the same data: the drawing (stage.js draws it; this file owns its settings, summary,
+ * buttons, key and details) and the lists below it. This is a classic script that imports nothing, so
+ * the lists work even when the drawing's files do not load or the browser will not start it.
  */
 (function () {
   "use strict";
 
-  var REGULAR_MIN_EPISODES = 10;   // model/fetch.py holds the same number; the page says "10 or more episodes"
-  var GUEST_ROWS = 25;
-  var MOVIE_ROWS = 10;
-  var UNDER_LINES = 2;
-  var EXPIRES_AFTER_DAYS = 180;    // the source's terms cap caching at six months
-  var NAMED_MOVIE_ID = 9779;       // The Sisterhood of the Traveling Pants: the one movie the request named
+  var L = window.GilmoreLogic;
   var FLASH_MS = 1600;
-  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
-    "September", "October", "November", "December"];
-  var SECTION_IDS = ["most-hits", "connected", "guests"];
-
-  // ------------------------------------------------------------------ words
-
-  function number(n) {
-    return n.toLocaleString("en-US");
-  }
-
-  function plural(n, one, other) {
-    return number(n) + " " + (n === 1 ? one : other);
-  }
-
-  function ordinal(n) {
-    var lastTwo = n % 100;
-    var last = n % 10;
-    var suffix = "th";
-    if (lastTwo < 11 || lastTwo > 13) {
-      if (last === 1) { suffix = "st"; } else if (last === 2) { suffix = "nd"; } else if (last === 3) { suffix = "rd"; }
-    }
-    return number(n) + suffix;
-  }
-
-  /* Whole millions under $1 billion, one decimal from there. settings = the control's values in
-   * millions: a rounded amount never reaches a setting the movie did not reach, so a movie shown
-   * as "$200 million" is always a hit at $200 million. */
-  function money(revenue, settings) {
-    if (revenue >= 1e9) {
-      return "$" + (Math.round(revenue / 1e8) / 10).toFixed(1) + " billion";
-    }
-    var millions = Math.round(revenue / 1e6);
-    if (millions * 1e6 > revenue && (millions === 1000 || settings.indexOf(millions) !== -1)) {
-      millions -= 1;
-    }
-    return millions < 1 ? "under $1 million" : "$" + number(millions) + " million";
-  }
-
-  function billed(order) {
-    return order === null ? "Billing unknown" : "Billed " + ordinal(order + 1);
-  }
-
-  function parseDate(iso) {
-    var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof iso === "string" ? iso : "");
-    if (!parts) { return null; }
-    var year = Number(parts[1]), month = Number(parts[2]), day = Number(parts[3]);
-    if (month < 1 || month > 12 || day < 1 || day > 31) { return null; }
-    return { year: year, month: month, day: day };
-  }
-
-  function longDate(iso) {
-    var date = parseDate(iso);
-    return date ? MONTHS[date.month - 1] + " " + date.day + ", " + date.year : "";
-  }
-
-  function isExpired(iso, now) {
-    var date = parseDate(iso);
-    if (!date) { return true; }
-    return now - Date.UTC(date.year, date.month - 1, date.day) > EXPIRES_AFTER_DAYS * 86400000;
-  }
-
-  /* Lowercase and without accents, so a search typed without the accent still finds the name. */
-  function fold(text) {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  }
-
-  // ------------------------------------------------------------------ model
-
-  function isCount(value) {
-    return Number.isSafeInteger(value) && value >= 0;
-  }
-
-  /* Returns null when the file is not the shape fetch.py writes, or holds no cast member or no movie. */
-  function buildModel(data) {
-    if (!data || !Array.isArray(data.people) || !Array.isArray(data.movies) || !parseDate(data.fetched)) {
-      return null;
-    }
-    var byId = new Map();
-    data.people.forEach(function (raw) {
-      if (!raw || !isCount(raw.id) || typeof raw.name !== "string" || !isCount(raw.episodes) ||
-          !Array.isArray(raw.characters)) { return; }
-      var characters = raw.characters.filter(function (c) { return typeof c === "string" && c !== ""; });
-      byId.set(raw.id, {
-        id: raw.id,
-        name: raw.name,
-        episodes: raw.episodes,
-        // Several characters: comma-separated, most episodes first (the order in the file).
-        character: characters.join(", "),
-        regular: raw.episodes >= REGULAR_MIN_EPISODES,
-        haystack: fold(characters.join(" ") + " " + raw.name),
-        credits: []            // {movie, order}, known box office only, biggest first
-      });
-    });
-    var movies = [];
-    data.movies.forEach(function (raw) {
-      if (!raw || !isCount(raw.id) || typeof raw.title !== "string" || !isCount(raw.year) ||
-          !(raw.revenue === null || (isCount(raw.revenue) && raw.revenue > 0)) || !Array.isArray(raw.cast)) { return; }
-      var movie = { id: raw.id, title: raw.title, year: raw.year, revenue: raw.revenue, cast: [] };
-      raw.cast.forEach(function (pair) {
-        if (!Array.isArray(pair) || !byId.has(pair[0]) || !(pair[1] === null || isCount(pair[1]))) { return; }
-        movie.cast.push({ person: byId.get(pair[0]), order: pair[1] });
-      });
-      if (!movie.cast.length) { return; }
-      // Regulars first, then guests; each group by billing, unknown billing last.
-      movie.cast.sort(function (a, b) {
-        return (b.person.regular - a.person.regular) ||
-          ((a.order === null) - (b.order === null)) || (a.order - b.order) || (a.person.id - b.person.id);
-      });
-      movies.push(movie);
-      if (movie.revenue !== null) {
-        movie.cast.forEach(function (entry) { entry.person.credits.push({ movie: movie, order: entry.order }); });
-      }
-    });
-    if (!byId.size || !movies.length) {
-      return null;             // an empty list is a broken pull, not a cast with no movies
-    }
-    var people = Array.from(byId.values());
-    people.forEach(function (person) {
-      person.credits.sort(function (a, b) { return (b.movie.revenue - a.movie.revenue) || (a.movie.id - b.movie.id); });
-    });
-    return {
-      fetched: data.fetched,
-      byId: byId,
-      regulars: people.filter(function (p) { return p.regular; }),
-      guests: people.filter(function (p) { return !p.regular; }),
-      movies: movies,
-      unknown: movies.filter(function (m) { return m.revenue === null; }).sort(function (a, b) {
-        return a.title.localeCompare(b.title, "en") || (a.year - b.year) || (a.id - b.id);
-      })
-    };
-  }
-
-  /* One person at one setting: their hits (biggest first) and the movies nearest under it. */
-  function tally(person, minRevenue) {
-    var hits = [], under = [];
-    person.credits.forEach(function (credit) {
-      (credit.movie.revenue >= minRevenue ? hits : under).push(credit);
-    });
-    var near = under.slice(0, UNDER_LINES);
-    var named = under.filter(function (credit) { return credit.movie.id === NAMED_MOVIE_ID; })[0];
-    if (named && near.indexOf(named) === -1) {
-      near[near.length - 1] = named;
-    }
-    return { person: person, hits: hits, under: near, named: named || null };
-  }
-
-  /* Most hits first; ties by the bigger single movie, which for anyone with a hit is their biggest hit.
-   * Never by episodes. The name only settles an exact tie, so the order is the same on every load. */
-  function biggest(person) {
-    return person.credits.length ? person.credits[0].movie.revenue : 0;
-  }
-
-  function byHits(a, b) {
-    return (b.hits.length - a.hits.length) || (biggest(b.person) - biggest(a.person)) ||
-      a.person.name.localeCompare(b.person.name, "en") || (a.person.id - b.person.id);
-  }
-
-  function ranked(people, minRevenue) {
-    return people.map(function (person) { return tally(person, minRevenue); }).sort(byHits);
-  }
-
-  /* Hits with two or more cast members in scope; most cast members first, then box office. */
-  function sharedMovies(model, minRevenue, includeGuests) {
-    var out = [];
-    model.movies.forEach(function (movie) {
-      if (movie.revenue === null || movie.revenue < minRevenue) { return; }
-      var cast = includeGuests ? movie.cast : movie.cast.filter(function (entry) { return entry.person.regular; });
-      if (cast.length >= 2) { out.push({ movie: movie, cast: cast }); }
-    });
-    return out.sort(function (a, b) {
-      return (b.cast.length - a.cast.length) || (b.movie.revenue - a.movie.revenue) ||
-        a.movie.title.localeCompare(b.movie.title, "en") || (a.movie.id - b.movie.id);
-    });
-  }
-
-  function matches(person, query) {
-    return query === "" || person.haystack.includes(query);
-  }
-
-  var api = {
-    plural: plural, ordinal: ordinal, money: money, billed: billed, longDate: longDate, isExpired: isExpired,
-    fold: fold, buildModel: buildModel, tally: tally, ranked: ranked, sharedMovies: sharedMovies, matches: matches,
-    REGULAR_MIN_EPISODES: REGULAR_MIN_EPISODES, GUEST_ROWS: GUEST_ROWS, MOVIE_ROWS: MOVIE_ROWS
-  };
-  if (typeof module === "object" && module.exports) {   // node tests load the functions above and stop here
-    module.exports = api;
-    return;
-  }
-
-  // ------------------------------------------------------------------ page
+  var SLOW_MS = 1000;              // after this long without a drawing, say what is being arranged
+  var SECTION_IDS = ["drawing", "lists", "most-hits", "connected", "guests"];
+  var DEFAULT_EPISODES = 10;       // where the lists split regulars from guests
+  var TURN_STEP = 15;              // degrees per press
+  var TILT_STEP = 10;
+  var ZOOM_STEP = 1.5;             // times per press
+  var MAX_REBUILDS = 3;            // times the drawing is started again after the browser drops it
+  var KEY_AMOUNTS = [["key-disc-100", 100e6], ["key-disc-500", 500e6], ["key-disc-2000", 2e9]];
+  var NO_MATCH = "No cast member matches. Try a first name.";
 
   function $(id) { return document.getElementById(id); }
 
@@ -222,34 +39,41 @@
     children.forEach(function (child) { node.appendChild(child); });
   }
 
-  var model = buildModel(window.GILMORE_CAST);
+  var model = L ? L.buildModel(window.GILMORE_CAST) : null;
   if (!model) {
     show($("load-error"), true);
     return;
   }
-  if (isExpired(model.fetched, Date.now())) {
+  if (L.isExpired(model.fetched, Date.now())) {
     show($("expired"), true);
     return;
   }
 
-  var radios = Array.prototype.slice.call(document.querySelectorAll('input[name="bar"]'));
-  var settings = radios.map(function (radio) { return Number(radio.value); });    // millions of dollars
-  var defaultSetting = Number(radios.filter(function (radio) { return radio.defaultChecked; })[0].value);
-  var state = { setting: defaultSetting, guests: false, allGuests: false, allMovies: false, query: "", open: new Set() };
+  var plural = L.plural, number = L.number;
+  var barSelect = $("bar"), episodeSelect = $("eps");
+  var settings = Array.prototype.map.call(barSelect.options, function (option) { return Number(option.value); });   // millions of dollars
+  var defaultSetting = Number(Array.prototype.filter.call(barSelect.options, function (option) { return option.defaultSelected; })[0].value);
+  var state = {
+    setting: defaultSetting, guests: false, allGuests: false, allMovies: false, query: "", open: new Set(),
+    episodes: DEFAULT_EPISODES, sharedOnly: false, batches: 1,
+    selection: null,             // {kind: "p" or "m", id} of the body whose details are open
+    drag: false                  // the switch: a finger drag turns the drawing (touch), the wheel zooms it (mouse)
+  };
   var rowsById = new Map();      // person id -> the element that stands for that person in the current render
   var unknownBuilt = false;
 
   function settingWords(value) {
-    var radio = radios[settings.indexOf(value)];
-    return radio.labels[0].textContent;
+    return barSelect.options[settings.indexOf(value)].textContent;
   }
 
-  function lowerSetting() {
-    var at = settings.indexOf(state.setting);
-    return at > 0 ? settings[at - 1] : null;
+  function stepFrom(list, value, by) {
+    var at = list.indexOf(value) + by;
+    return at >= 0 && at < list.length ? list[at] : null;
   }
 
-  function amount(revenue) { return money(revenue, settings); }
+  function lowerSetting() { return stepFrom(settings, state.setting, -1); }
+
+  function amount(revenue) { return L.money(revenue, settings); }
 
   /* A regular is known by the character, a guest by the actor: that name leads, the other follows. */
   function leadName(person) { return person.regular && person.character ? person.character : person.name; }
@@ -259,7 +83,7 @@
   /* The muted line under a name in a movie's cast: the other name, the episodes, the billing. */
   function castDetail(entry) {
     var person = entry.person;
-    return [otherName(person), plural(person.episodes, "episode", "episodes"), billed(entry.order)]
+    return [otherName(person), plural(person.episodes, "episode", "episodes"), L.billed(entry.order)]
       .filter(function (part) { return part !== ""; }).join(" \u00b7 ");
   }
 
@@ -268,7 +92,15 @@
       ", under " + settingWords(state.setting) + ".";
   }
 
-  // ---- rows
+  function textButton(text, label, onClick) {
+    var button = el("button", "text-button", text);
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  // ================================================================== the lists
 
   function personRow(entry, scaleMax, isGuest) {
     var person = entry.person;
@@ -303,7 +135,7 @@
       var item = el("li");
       item.appendChild(el("span", "title", credit.movie.title + ", " + credit.movie.year));
       item.appendChild(el("span", "amount", amount(credit.movie.revenue)));
-      item.appendChild(el("span", "billing", billed(credit.order)));
+      item.appendChild(el("span", "billing", L.billed(credit.order)));
       list.appendChild(item);
     });
     panel.appendChild(list);
@@ -337,7 +169,7 @@
   function movieBlock(movie, cast, linked) {
     var block = el("div", "movie");
     var head = el("div", "movie-head");
-    head.appendChild(el("h3", "title", movie.title + ", " + movie.year));
+    head.appendChild(el("h4", "title", movie.title + ", " + movie.year));
     head.appendChild(el("span", "amount", movie.revenue === null ? "Unknown" : amount(movie.revenue)));
     block.appendChild(head);
     if (linked) {
@@ -362,14 +194,12 @@
     return block;
   }
 
-  // ---- render
-
-  function render() {
+  function renderLists() {
     var words = settingWords(state.setting);
     var minRevenue = state.setting * 1e6;
     var lower = lowerSetting();
     var lowerText = lower === null ? "" : "Show " + settingWords(lower) + " or more";
-    var query = fold(state.query.trim());
+    var query = L.fold(state.query.trim());
     rowsById.clear();
 
     $("status").textContent = "Showing movies that earned " + words + " or more worldwide.";
@@ -377,10 +207,15 @@
       node.textContent = words;
     });
 
-    var regulars = ranked(model.regulars, minRevenue);
-    var guests = ranked(model.guests, minRevenue).filter(function (entry) { return entry.hits.length > 0; });
+    var regulars = L.ranked(model.regulars, minRevenue);
+    var guests = L.ranked(model.guests, minRevenue).filter(function (entry) { return entry.hits.length > 0; });
     var scaleMax = Math.max(1, regulars.length ? regulars[0].hits.length : 0, guests.length ? guests[0].hits.length : 0);
-    var found = function (entry) { return matches(entry.person, query); };
+    // The one search field finds a cast member by character or actor, or by the title of one of their hits.
+    var found = function (entry) {
+      return L.matches(entry.person, query) ||
+        entry.hits.some(function (credit) { return L.titleMatches(credit.movie, query); });
+    };
+    var foundCast = function (entry) { return L.matches(entry.person, query); };
 
     // Regulars: rows for those with hits, one group for those with none.
     var withHits = regulars.filter(function (entry) { return entry.hits.length > 0 && found(entry); });
@@ -396,9 +231,9 @@
     show($("regulars-no-match"), withHits.length + without.length === 0);
 
     // Shared movies.
-    var shared = sharedMovies(model, minRevenue, state.guests);
-    var sharedFound = shared.filter(function (item) { return item.cast.some(found); });
-    var sharedShown = state.allMovies ? sharedFound : sharedFound.slice(0, MOVIE_ROWS);
+    var shared = L.sharedMovies(model, minRevenue, state.guests);
+    var sharedFound = shared.filter(function (item) { return item.cast.some(foundCast) || L.titleMatches(item.movie, query); });
+    var sharedShown = state.allMovies ? sharedFound : sharedFound.slice(0, L.MOVIE_ROWS);
     $("shared-lead").textContent = "Movies with two or more " + (state.guests ? "regulars or guests" : "regulars") +
       ", at " + words + " or more worldwide.";
     $("include-guests").setAttribute("aria-pressed", state.guests ? "true" : "false");
@@ -409,21 +244,21 @@
     $("shared-lower").textContent = lowerText;
     show($("shared-lower"), shared.length === 0 && lower !== null);
     show($("shared-no-match"), shared.length > 0 && sharedFound.length === 0);
-    show($("shared-more"), sharedFound.length > MOVIE_ROWS);
+    show($("shared-more"), sharedFound.length > L.MOVIE_ROWS);
     $("shared-more").textContent = state.allMovies ? "Show fewer movies" :
       "Show all " + plural(sharedFound.length, "movie", "movies");
 
     // Guests: only those with a hit, most hits first.
     $("guests-total").textContent = number(guests.length);
     var guestsFound = guests.filter(found);
-    var guestsShown = state.allGuests ? guestsFound : guestsFound.slice(0, GUEST_ROWS);
+    var guestsShown = state.allGuests ? guestsFound : guestsFound.slice(0, L.GUEST_ROWS);
     fill($("guest-rows"), guestsShown.map(function (entry) { return personRow(entry, scaleMax, true); }));
     show($("guests-none"), guests.length === 0);
     $("guests-none").textContent = "No guests have a movie that earned " + words + " or more worldwide.";
     $("guests-lower").textContent = lowerText;
     show($("guests-lower"), guests.length === 0 && lower !== null);
     show($("guests-no-match"), guests.length > 0 && guestsFound.length === 0);
-    show($("guests-more"), guestsFound.length > GUEST_ROWS);
+    show($("guests-more"), guestsFound.length > L.GUEST_ROWS);
     $("guests-more").textContent = state.allGuests ? "Show fewer guests" :
       "Show all " + plural(guestsFound.length, "guest", "guests");
 
@@ -432,8 +267,6 @@
     $("find-regulars").textContent = plural(withHits.length + without.length, "regular", "regulars");
     $("find-shared").textContent = plural(sharedFound.length, "shared movie", "shared movies");
     $("find-guests").textContent = plural(guestsFound.length, "guest", "guests");
-
-    writeUrl(window.location.hash);
   }
 
   function buildUnknown() {
@@ -442,11 +275,407 @@
     fill($("unknown-list"), model.unknown.map(function (movie) { return movieBlock(movie, movie.cast, false); }));
   }
 
-  // ---- URL state: replaceState only, so the back button always leaves the page
+  // ================================================================== the drawing
 
+  var stage = null;              // the WebGL stage, once stage.js has started it
+  var createStage = null;
+  var drawingOff = false;        // this browser cannot show the drawing: the text block stands in for it
+  var stageLost = false;
+  var rebuilds = 0;
+  var drawn = null;              // what the last render chose: the set, and each body's key
+  var coarse = window.matchMedia("(pointer: coarse)");
+  var calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var slowTimer = null;
+
+  function keyOf(selection) { return selection ? selection.kind + selection.id : null; }
+
+  /* The name on a cast member's cube: the first character for a regular, the actor for a guest. */
+  function markName(person) { return person.regular && person.firstCharacter ? person.firstCharacter : person.name; }
+
+  function episodeWords(value) { return value + " or more episodes"; }
+
+  function hasHave(n, one, other) { return n === 1 ? "1 " + one + " has" : number(n) + " " + other + " have"; }
+
+  function currentSet(overrides) {
+    var options = {
+      minRevenue: state.setting * 1e6, minEpisodes: state.episodes, sharedOnly: state.sharedOnly,
+      query: L.fold(state.query.trim()), batches: state.batches
+    };
+    Object.keys(overrides || {}).forEach(function (name) { options[name] = overrides[name]; });
+    return L.drawingSet(model, options);
+  }
+
+  function isDrawn(selection) {
+    if (!selection || !drawn) { return false; }
+    return drawn.keys.has(keyOf(selection));
+  }
+
+  /* The text in the middle of the stage when there is nothing to draw, with the ways out. */
+  function stageNote(text, actions) {
+    var note = $("stage-note");
+    if (!text) { show(note, false); return; }
+    $("stage-note-text").textContent = text;
+    var offer = actions || {};
+    $("note-episodes").textContent = offer.episodes === undefined || offer.episodes === null ? "" : "Show " + episodeWords(offer.episodes);
+    show($("note-episodes"), $("note-episodes").textContent !== "");
+    $("note-episodes").dataset.value = offer.episodes === undefined || offer.episodes === null ? "" : String(offer.episodes);
+    $("note-dollars").textContent = offer.dollars === undefined || offer.dollars === null ? "" : "Show " + settingWords(offer.dollars) + " or more";
+    show($("note-dollars"), $("note-dollars").textContent !== "");
+    $("note-dollars").dataset.value = offer.dollars === undefined || offer.dollars === null ? "" : String(offer.dollars);
+    show($("note-again"), offer.again === true);
+    show($("note-lists"), offer.lists === true);
+    show(note, true);
+  }
+
+  function renderDrawing(keepView) {
+    var words = settingWords(state.setting);
+    var set = currentSet();
+    $("draw-status").textContent = "Showing cast members with " + episodeWords(state.episodes) +
+      " and movies that earned " + words + " or more worldwide.";
+    $("shared-only").setAttribute("aria-pressed", state.sharedOnly ? "true" : "false");
+
+    var keys = new Set();
+    set.people.forEach(function (item) { keys.add("p" + item.person.id); });
+    set.movies.forEach(function (item) { keys.add("m" + item.movie.id); });
+    set.hollow.forEach(function (item) { keys.add("m" + item.movie.id); });
+    drawn = { set: set, keys: keys };
+    if (state.selection && !isDrawn(state.selection)) { state.selection = null; }
+
+    var bodyCount = set.people.length + set.movies.length + set.hollow.length;
+    var tooMany = !L.withinCaps(bodyCount, set.lines);
+    var empty = set.people.length === 0;
+    var query = L.fold(state.query.trim());
+
+    // The summary: what is drawn, in words. Hidden when nothing is.
+    var summary = "", extra = [];
+    if (!empty && !tooMany) {
+      summary = "A drawing of " + plural(set.people.length, "cast member", "cast members") + " and " +
+        plural(set.movies.length, "movie", "movies") + ", with a line from each movie to every cast member in it. " +
+        hasHave(set.shared, "movie", "movies") + " two or more cast members. The lists have the same information.";
+      if (query !== "") {
+        extra.push("Showing " + number(set.people.length) + " of " + plural(set.beforeSearch, "cast member", "cast members") + ".");
+      } else if (set.total > set.people.length) {
+        extra.push("Showing " + number(set.people.length) + " of " + plural(set.total, "cast member", "cast members") +
+          ", the " + number(set.people.length) + " with the most hits.");
+      }
+      if (set.leftOut > 0) {
+        extra.push(hasHave(set.leftOut, "cast member", "cast members") + " no movie at this setting.");
+      }
+    }
+    $("draw-summary").textContent = summary;
+    $("draw-extra").textContent = extra.join(" ");
+
+    // "Show more": the next group, unless it would pass a ceiling.
+    var more = 0;
+    if (!empty && !tooMany && set.total > set.people.length) {
+      var next = currentSet({ batches: state.batches + 1 });
+      if (L.withinCaps(next.people.length + next.movies.length + next.hollow.length, next.lines)) {
+        more = next.people.length - set.people.length;
+      }
+    }
+    $("draw-more").textContent = more > 0 ? "Show " + plural(more, "more cast member", "more cast members") : "";
+    show($("draw-more"), more > 0);
+
+    renderGoTo(set);
+    renderDetails();
+    window.clearTimeout(slowTimer);
+    if (!stage) {
+      // The drawing's files are still arriving. Say so only when it takes long, and never to a reader who asked for no motion.
+      if (!drawingOff && !empty && !tooMany && !calm.matches) {
+        slowTimer = window.setTimeout(function () {
+          if (!stage && !drawingOff) {
+            stageNote("Arranging " + plural(set.people.length, "cast member", "cast members") + " and " +
+              plural(set.movies.length, "movie", "movies") + ".");
+          }
+        }, SLOW_MS);
+      }
+      return;
+    }
+    if (stageLost) { return; }
+
+    if (tooMany) {
+      stage.setScene({ bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } }, false);
+      stageNote(plural(set.people.length, "cast member", "cast members") + " and " + plural(set.movies.length, "movie", "movies") +
+        " are too many to draw at once.", { episodes: stepFrom(L.EPISODE_STEPS, state.episodes, 1), dollars: stepFrom(settings, state.setting, 1), lists: true });
+      renderKey(null);
+      return;
+    }
+    if (empty) {
+      stage.setScene({ bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } }, false);
+      var lowerSteps = { episodes: stepFrom(L.EPISODE_STEPS, state.episodes, -1), dollars: lowerSetting() };
+      if (query !== "" && set.beforeSearch > 0) {
+        stageNote(NO_MATCH);
+      } else if (state.sharedOnly && currentSet({ sharedOnly: false, query: "" }).people.length > 0) {
+        stageNote("No movie has two or more cast members at these settings.", lowerSteps);
+      } else {
+        stageNote("No cast member with " + episodeWords(state.episodes) + " has a movie that earned " + words +
+          " or more worldwide.", lowerSteps);
+      }
+      renderKey(null);
+      return;
+    }
+    stageNote("");
+
+    var layout = L.layoutScene(set, stage.size(), model.maxRevenue);
+    // A movie's label is its title; two drawn movies with one title both add the year.
+    var titles = new Map();
+    set.movies.concat(set.hollow).forEach(function (item) { titles.set(item.movie.title, (titles.get(item.movie.title) || 0) + 1); });
+    var order = new Map();
+    set.movies.forEach(function (item, at) { order.set(item.movie.id, at); });
+    layout.bodies.forEach(function (body) {
+      if (body.kind === "p") {
+        body.label = markName(model.byId.get(body.id));
+        body.order = 0;
+      } else {
+        var movie = model.movieById.get(body.id);
+        body.label = titles.get(movie.title) > 1 ? movie.title + ", " + movie.year : movie.title;
+        body.order = order.has(body.id) ? order.get(body.id) : set.movies.length;
+      }
+    });
+    stage.setScene(layout, keepView === true);
+    renderKey(layout);
+    applyMarks();
+  }
+
+  /* The size key: three circles at the drawing's own scale at the starting view. */
+  function renderKey(layout) {
+    KEY_AMOUNTS.forEach(function (pair) {
+      var across = layout ? 2 * L.movieRadius(pair[1], model.maxRevenue, layout.rMax) * layout.fit : 0;
+      var disc = $(pair[0]);
+      disc.style.width = across.toFixed(2) + "px";
+      disc.style.height = across.toFixed(2) + "px";
+    });
+  }
+
+  function renderGoTo(set) {
+    var select = $("go-to");
+    var options = [el("option", "", "")];
+    options[0].value = "";
+    set.people.slice().sort(function (a, b) {
+      return leadName(a.person).localeCompare(leadName(b.person), "en") || (a.person.id - b.person.id);
+    }).forEach(function (item) {
+      var other = otherName(item.person);
+      var option = el("option", "", leadName(item.person) + (other ? ", " + other : ""));
+      option.value = String(item.person.id);
+      options.push(option);
+    });
+    fill(select, options);
+    select.value = state.selection && state.selection.kind === "p" ? String(state.selection.id) : "";
+  }
+
+  /* The selected body, its neighbours and the search's own matches, for the stage to ring and label. */
+  function applyMarks() {
+    if (!stage || !drawn) { return; }
+    var set = drawn.set;
+    var near = [], found = [];
+    var selection = state.selection;
+    if (selection && selection.kind === "p") {
+      set.movies.forEach(function (item) {
+        if (item.cast.some(function (entry) { return entry.person.id === selection.id; })) { near.push("m" + item.movie.id); }
+      });
+      set.hollow.forEach(function (item) { if (item.person.id === selection.id) { near.push("m" + item.movie.id); } });
+    } else if (selection) {
+      var movie = set.movieById.get(selection.id);
+      if (movie) { movie.cast.forEach(function (entry) { near.push("p" + entry.person.id); }); }
+      set.hollow.forEach(function (item) { if (item.movie.id === selection.id) { near.push("p" + item.person.id); } });
+    }
+    if (state.query.trim() !== "") {
+      set.people.forEach(function (item) { if (item.found) { found.push("p" + item.person.id); } });
+      set.movies.forEach(function (item) { if (item.found) { found.push("m" + item.movie.id); } });
+    }
+    stage.setMarks({ selected: keyOf(selection), near: near, found: found });
+  }
+
+  // ---- the details of the selected cast member or movie
+
+  function personCard(item) {
+    var person = item.person;
+    var parts = [el("p", "card-name", leadName(person))];
+    if (otherName(person)) { parts.push(el("p", "card-line", otherName(person))); }
+    parts.push(el("p", "card-count", plural(person.episodes, "episode", "episodes") + " \u00b7 " + plural(item.hits.length, "hit", "hits")));
+    var list = el("ul", "card-list");
+    item.hits.forEach(function (credit) {
+      var movie = credit.movie;
+      var line = el("li");
+      var name = movie.title + ", " + movie.year;
+      if (drawn.keys.has("m" + movie.id)) {
+        line.appendChild(textButton(name, name + ", show its cast members", function () { select({ kind: "m", id: movie.id }, true); }));
+      } else {
+        line.appendChild(el("span", "", name));
+      }
+      line.appendChild(el("span", "rest", " \u00b7 " + amount(movie.revenue) + " \u00b7 " + L.billed(credit.order)));
+      list.appendChild(line);
+    });
+    parts.push(list);
+    item.under.forEach(function (credit) { parts.push(el("p", "under", underLine(credit))); });
+    return parts;
+  }
+
+  function movieCard(movie, cast, hollow) {
+    var parts = [
+      el("p", "card-name", movie.title + ", " + movie.year),
+      el("p", "card-line", amount(movie.revenue) + " worldwide"),
+      el("p", "card-count", plural(cast.length, "cast member", "cast members"))
+    ];
+    var list = el("ul", "card-list");
+    cast.forEach(function (entry) {
+      var line = el("li");
+      var name = leadName(entry.person);
+      line.appendChild(textButton(name, name + ", show their movies", function () { select({ kind: "p", id: entry.person.id }, true); }));
+      line.appendChild(el("span", "cast-detail card-line", castDetail(entry)));
+      list.appendChild(line);
+    });
+    parts.push(list);
+    if (hollow) { parts.push(el("p", "under", underLine({ movie: movie }))); }
+    return parts;
+  }
+
+  function renderDetails() {
+    var body = $("details-body");
+    var selection = isDrawn(state.selection) ? state.selection : null;
+    var set = drawn.set;
+    show($("close-details"), selection !== null);
+    $("go-to").value = selection && selection.kind === "p" ? String(selection.id) : "";
+    if (!selection) {
+      fill(body, [el("p", "card-line", "Select a circle for details.")]);
+      return;
+    }
+    if (selection.kind === "p") {
+      fill(body, personCard(set.people.filter(function (item) { return item.person.id === selection.id; })[0]));
+      return;
+    }
+    var item = set.movieById.get(selection.id);
+    if (item) {
+      fill(body, movieCard(item.movie, item.cast, false));
+      return;
+    }
+    var hollow = set.hollow.filter(function (entry) { return entry.movie.id === selection.id; });
+    fill(body, movieCard(hollow[0].movie, hollow.map(function (entry) { return { person: entry.person, order: entry.order }; }), true));
+  }
+
+  /* Selects a body, or nothing. fromOutside: chosen from the details, the picker, the search or the
+   * address, so the drawing brings it to the middle; a tap on the body itself never moves the view. */
+  function select(next, fromOutside) {
+    state.selection = next && isDrawn(next) ? { kind: next.kind, id: next.id } : null;
+    renderDetails();
+    applyMarks();
+    if (state.selection && fromOutside && stage && !stageLost) { stage.focusOn(keyOf(state.selection)); }
+    var here = window.location.hash;
+    writeUrl(state.selection ? "#" + keyOf(state.selection) : (/^#[pm]\d+$/.test(here) ? "" : here));
+  }
+
+  // ---- the view: buttons, keys, the drag switch
+
+  var viewButtons = [
+    ["zoom-in", "canZoomIn", function () { stage.zoomBy(ZOOM_STEP); }],
+    ["zoom-out", "canZoomOut", function () { stage.zoomBy(1 / ZOOM_STEP); }],
+    ["reset-view", null, function () { stage.reset(); }],
+    ["turn-left", null, function () { stage.turn(-TURN_STEP); }],
+    ["turn-right", null, function () { stage.turn(TURN_STEP); }],
+    ["tilt-up", "canTiltUp", function () { stage.tilt(TILT_STEP); }],
+    ["tilt-down", "canTiltDown", function () { stage.tilt(-TILT_STEP); }]
+  ];
+
+  function act(id) {
+    var entry = viewButtons.filter(function (candidate) { return candidate[0] === id; })[0];
+    if (!stage || stageLost || $(id).getAttribute("aria-disabled") === "true") { return; }
+    entry[2]();
+  }
+
+  /* A button at its limit stays where it is and says it is unavailable; it is never removed. */
+  function onView(can) {
+    viewButtons.forEach(function (entry) {
+      if (entry[1] === null) { return; }
+      var value = can[entry[1]] ? "false" : "true";
+      if ($(entry[0]).getAttribute("aria-disabled") !== value) { $(entry[0]).setAttribute("aria-disabled", value); }
+    });
+  }
+
+  function renderDrag() {
+    var touch = coarse.matches;
+    $("stage").classList.toggle("dragging", state.drag);
+    $("drag-switch").setAttribute("aria-pressed", state.drag ? "true" : "false");
+    // One switch. On a touch screen it decides whether a drag turns the drawing or scrolls the page;
+    // with a mouse a drag always turns it, and the switch decides whether the wheel zooms it or scrolls the page.
+    $("drag-switch").textContent = touch ? "Drag to turn the view" : "Scroll to zoom";
+    var first = touch ? (state.drag ? "Drag to turn the view." : "Dragging scrolls the page.") : "Drag to turn the view.";
+    var second = touch ? "Pinch to zoom." : (state.drag ? "Scroll to zoom." : "Hold Ctrl or Cmd and scroll to zoom.");
+    $("stage-hint").textContent = first + " " + second + " Select a circle for details.";
+    if (stage) { stage.setDrag(state.drag); }
+  }
+
+  function setDrag(on) {
+    state.drag = on;
+    renderDrag();
+  }
+
+  // ---- starting the stage, and what happens when it cannot run
+
+  function drawingFailed() {
+    if (drawingOff) { return; }
+    drawingOff = true;
+    window.clearTimeout(slowTimer);
+    if (stage) { stage.dispose(); stage = null; }
+    $("app").classList.add("no-drawing");
+    show($("draw-fallback"), true);
+    var selection = state.selection;
+    state.selection = null;
+    if (selection && selection.kind === "p") { goToPerson(selection.id); }
+  }
+
+  function startStage(savedView) {
+    try {
+      stage = createStage({
+        view: $("stage-view"), overlay: $("stage-labels"), logic: L,
+        onPick: function (picked) { select(picked, false); },
+        onView: onView,
+        onResize: function () { renderDrawing(false); },
+        onLost: function () {
+          stageLost = true;
+          stageNote("The drawing stopped. Reload the page to draw it again.", { again: true });
+        },
+        onRestored: rebuild
+      });
+    } catch (error) {
+      stage = null;
+      drawingFailed();       // no hardware WebGL here: the lists are the page
+      return;
+    }
+    stageLost = false;
+    stage.setDrag(state.drag);
+    renderDrawing(false);
+    if (savedView && stage) { stage.setView(savedView); }
+    if (state.selection && !savedView) { stage.focusOn(keyOf(state.selection)); }
+  }
+
+  /* After the browser dropped the drawing: start it again, a few times at most, then leave the lists. */
+  function rebuild() {
+    if (!stage || !stageLost) { return; }
+    rebuilds += 1;
+    if (rebuilds > MAX_REBUILDS) { drawingFailed(); return; }
+    var saved = stage.getView();
+    stage.dispose();
+    stage = null;
+    startStage(saved);
+  }
+
+  // The hook stage.js calls when it has loaded. inspect() is for the tests and the capture script.
+  window.GilmoreCastPage = {
+    attach: function (create) {
+      if (createStage || drawingOff) { return; }
+      createStage = create;
+      startStage(null);
+    },
+    inspect: function () { return stage && !stageLost ? stage.inspect() : null; }
+  };
+
+  // ================================================================== the address
+
+  // replaceState only, so the back button always leaves the page. The view (turn, tilt, zoom) is never written here.
   function writeUrl(hash) {
     var params = [];
     if (state.setting !== defaultSetting) { params.push("bar=" + state.setting); }
+    if (state.episodes !== DEFAULT_EPISODES) { params.push("eps=" + state.episodes); }
     if (state.guests) { params.push("guests=1"); }
     var here = window.location;
     var address = here.pathname + (params.length ? "?" + params.join("&") : "") + hash;
@@ -462,24 +691,40 @@
     var params = new URLSearchParams(window.location.search);
     var setting = Number(params.get("bar"));
     if (settings.indexOf(setting) !== -1) { state.setting = setting; }
+    var episodes = Number(params.get("eps"));
+    if (L.EPISODE_STEPS.indexOf(episodes) !== -1) { state.episodes = episodes; }
     state.guests = params.get("guests") === "1";
-    radios[settings.indexOf(state.setting)].checked = true;
+    barSelect.value = String(state.setting);
+    episodeSelect.value = String(state.episodes);
   }
 
-  // ---- moving to a person's row
+  function render(keepView) {
+    renderLists();
+    renderDrawing(keepView);
+    writeUrl(window.location.hash);
+  }
+
+  /* For a change only the lists show (guests in or out, a longer list). */
+  function refreshLists() {
+    renderLists();
+    writeUrl(window.location.hash);
+  }
+
+  // ---- moving to a person's row in the lists
 
   function goToPerson(id) {
     var person = model.byId.get(id);
     if (!person) { return; }
-    var hasHits = tally(person, state.setting * 1e6).hits.length > 0;
+    var hasHits = L.tally(person, state.setting * 1e6).hits.length > 0;
     if (!person.regular && !hasHits) { return; }   // a guest with no hits at this setting has no row
+    var searched = state.query.trim() !== "";
     state.query = "";
     $("find").value = "";
     if (hasHits) { state.open.add(id); }
-    render();
+    if (searched) { render(false); } else { refreshLists(); }   // clearing a search changes the drawing too
     if (!rowsById.has(id)) {
       state.allGuests = true;     // a guest below the first rows
-      render();
+      refreshLists();
     }
     var target = rowsById.get(id);   // always there: every regular has a row or a place in the no-hits group
     writeUrl("#p" + id);
@@ -490,56 +735,136 @@
     window.setTimeout(function () { target.classList.remove("flash"); }, FLASH_MS);
   }
 
+  /* #p<id> and #m<id> name a cast member or a movie by number. One that is in the drawing is selected
+   * there; a cast member who is not goes to their row in the lists. Anything else is ignored. */
   function followHash() {
-    var person = /^#p(\d{1,12})$/.exec(window.location.hash);
-    if (person) {
-      goToPerson(Number(person[1]));
+    var hash = window.location.hash;
+    var person = /^#p(\d{1,12})$/.exec(hash);
+    var movie = /^#m(\d{1,12})$/.exec(hash);
+    if (person || movie) {
+      var wanted = { kind: person ? "p" : "m", id: Number((person || movie)[1]) };
+      if (!drawingOff && isDrawn(wanted)) {
+        select(wanted, true);
+      } else if (person) {
+        goToPerson(wanted.id);
+      }
       return;
     }
-    var at = SECTION_IDS.indexOf(window.location.hash.slice(1));
+    var at = SECTION_IDS.indexOf(hash.slice(1));
     if (at !== -1) { $(SECTION_IDS[at]).scrollIntoView(); }
   }
 
-  // ---- wiring
+  // ================================================================== wiring
 
-  function useLowerSetting() {
-    var lower = lowerSetting();
-    if (lower === null) { return; }
-    state.setting = lower;
-    radios[settings.indexOf(lower)].checked = true;
-    render();
-    $("status").focus();
+  function useSetting(value, focusOn) {
+    if (value === null) { return; }
+    state.setting = value;
+    state.batches = 1;
+    barSelect.value = String(value);
+    render(false);
+    $(focusOn).focus();
   }
 
-  radios.forEach(function (radio) {
-    radio.addEventListener("change", function () {
-      state.setting = Number(radio.value);
-      render();
-    });
+  function useEpisodes(value) {
+    if (value === null) { return; }
+    state.episodes = value;
+    state.batches = 1;
+    episodeSelect.value = String(value);
+    render(false);
+  }
+
+  barSelect.addEventListener("change", function () {
+    var value = Number(barSelect.value);
+    if (settings.indexOf(value) === -1) { return; }
+    state.setting = value;
+    state.batches = 1;
+    render(false);
+  });
+  episodeSelect.addEventListener("change", function () {
+    var value = Number(episodeSelect.value);
+    if (L.EPISODE_STEPS.indexOf(value) !== -1) { useEpisodes(value); }
   });
   ["zero-lower", "shared-lower", "guests-lower"].forEach(function (id) {
-    $(id).addEventListener("click", useLowerSetting);
+    $(id).addEventListener("click", function () { useSetting(lowerSetting(), "status"); });
   });
+  $("note-dollars").addEventListener("click", function () {
+    var value = Number($("note-dollars").dataset.value);
+    useSetting(settings.indexOf(value) !== -1 ? value : null, "draw-status");
+  });
+  $("note-episodes").addEventListener("click", function () {
+    var value = Number($("note-episodes").dataset.value);
+    if (L.EPISODE_STEPS.indexOf(value) === -1) { return; }
+    useEpisodes(value);
+    $("draw-status").focus();
+  });
+  $("note-again").addEventListener("click", rebuild);
   $("include-guests").addEventListener("click", function () {
     state.guests = !state.guests;
-    render();
+    refreshLists();
   });
   $("shared-more").addEventListener("click", function () {
     state.allMovies = !state.allMovies;
-    render();
+    refreshLists();
   });
   $("guests-more").addEventListener("click", function () {
     state.allGuests = !state.allGuests;
-    render();
+    refreshLists();
   });
   $("find").addEventListener("input", function () {
     state.query = $("find").value;
-    render();
+    state.batches = 1;
+    render(false);
+    // A search that finds exactly one cast member or movie selects it.
+    var found = [];
+    drawn.set.people.forEach(function (item) { if (item.found) { found.push({ kind: "p", id: item.person.id }); } });
+    drawn.set.movies.forEach(function (item) { if (item.found) { found.push({ kind: "m", id: item.movie.id }); } });
+    if (found.length === 1) { select(found[0], true); }
   });
   $("unknown").addEventListener("toggle", buildUnknown);
   window.addEventListener("hashchange", followHash);
 
-  var pulled = longDate(model.fetched);
+  $("shared-only").addEventListener("click", function () {
+    state.sharedOnly = !state.sharedOnly;
+    state.batches = 1;
+    renderDrawing(false);
+  });
+  $("draw-more").addEventListener("click", function () {
+    state.batches += 1;
+    renderDrawing(true);         // what is already drawn stays where it is, and so does the view
+  });
+  $("go-to").addEventListener("change", function () {
+    var id = Number($("go-to").value);
+    select($("go-to").value !== "" && Number.isSafeInteger(id) ? { kind: "p", id: id } : null, true);
+  });
+  $("close-details").addEventListener("click", function () { select(null, false); });
+  $("drag-switch").addEventListener("click", function () { setDrag(!state.drag); });
+  viewButtons.forEach(function (entry) {
+    $(entry[0]).addEventListener("click", function () { act(entry[0]); });
+  });
+  // With the stage focused: arrows turn and tilt, plus and minus zoom, zero starts over, Escape closes the details.
+  $("stage").addEventListener("keydown", function (event) {
+    if (event.target !== $("stage") || event.altKey || event.ctrlKey || event.metaKey) { return; }
+    var keys = { ArrowLeft: "turn-left", ArrowRight: "turn-right", ArrowUp: "tilt-up", ArrowDown: "tilt-down",
+      "+": "zoom-in", "=": "zoom-in", "-": "zoom-out", "_": "zoom-out", "0": "reset-view" };
+    if (event.key === "Escape") {
+      if (state.selection) { select(null, false); } else if (state.drag) { setDrag(false); }
+    } else if (Object.prototype.hasOwnProperty.call(keys, event.key)) {
+      act(keys[event.key]);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+  coarse.addEventListener("change", renderDrag);
+  // The drawing's files did not arrive, are not the files that were published, will not run, or this
+  // browser runs no modules: the text block and the lists.
+  $("stage-script").addEventListener("error", drawingFailed);
+  window.addEventListener("error", function (event) {
+    if (!stage && typeof event.filename === "string" && /\/(stage\.js|vendor\/three\/[A-Za-z.]+\.js)$/.test(event.filename)) { drawingFailed(); }
+  });
+  if (!("noModule" in HTMLScriptElement.prototype)) { drawingFailed(); }
+
+  var pulled = L.longDate(model.fetched);
   Array.prototype.forEach.call(document.querySelectorAll(".pull-date"), function (node) { node.textContent = pulled; });
   $("unknown-summary").textContent = "Box office unknown for " + plural(model.unknown.length, "movie", "movies");
   show($("source-lines"), true);
@@ -547,6 +872,7 @@
 
   readUrl();
   show($("app"), true);
-  render();
+  renderDrag();
+  render(false);
   followHash();
 })();

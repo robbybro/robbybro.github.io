@@ -1,4 +1,5 @@
-/* Tests for the page's pure functions, run against the real data/cast.js.
+/* Tests for the page's pure functions (logic.js), run against the real data/cast.js, and for what
+ * the sources and the vendored files must and must not contain.
  *
  *     node --test artifacts/gilmore-cast/tests/logic.test.js      (from the repo root)
  */
@@ -11,7 +12,8 @@ const vm = require("node:vm");
 
 const ROOT = path.dirname(__dirname);
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
-const app = require(path.join(ROOT, "app.js"));
+const crypto = require("node:crypto");
+const app = require(path.join(ROOT, "logic.js"));
 
 const sandbox = { window: {} };
 vm.runInNewContext(read("data/cast.js"), sandbox);
@@ -19,7 +21,9 @@ const data = sandbox.window.GILMORE_CAST;
 const model = app.buildModel(data);
 
 // The control's values come from index.html, the one place they are written.
-const SETTINGS = [...read("index.html").matchAll(/name="bar" id="bar-\d+" value="(\d+)"/g)].map((m) => Number(m[1]));
+const options = (id) => [.../<select id="([a-z-]+)"[^>]*>([\s\S]*?)<\/select>/g[Symbol.matchAll](read("index.html"))]
+  .filter((m) => m[1] === id).flatMap((m) => [...m[2].matchAll(/<option value="(\d+)"/g)].map((o) => Number(o[1])));
+const SETTINGS = options("bar");
 const million = (n) => n * 1e6;
 const person = (name) => {
   const found = [...model.byId.values()].filter((p) => p.name === name);
@@ -301,19 +305,380 @@ function roles(block) {
   return Object.fromEntries([...block.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/g)].map((m) => [m[1], m[2]]));
 }
 
-test("text is 4.5:1 and the bar, borders and focus ring are 3:1, light and dark", () => {
+test("text is 4.5:1 and the bar, borders, focus ring and the drawing's marks are 3:1, light and dark", () => {
   const css = read("style.css");
   const light = roles(css.slice(css.indexOf(":root {"), css.indexOf("@media (prefers-color-scheme: dark)")));
   const dark = roles(css.slice(css.indexOf("@media (prefers-color-scheme: dark)"), css.indexOf("* { box-sizing")));
   for (const [name, c] of [["light", light], ["dark", dark]]) {
-    assert.equal(Object.keys(c).length, 10, name);
+    assert.equal(Object.keys(c).length, 15, name);
     for (const [fg, bg, floor] of [
       ["ink", "surface", 4.5], ["muted", "surface", 4.5], ["accent", "surface", 4.5], ["on-accent", "accent", 4.5],
       ["ink", "flash", 4.5], ["muted", "flash", 4.5],
       ["series", "surface", 3], ["border", "surface", 3],
+      // The drawing: both kinds of body, the ring on a small movie and the lines, each against the stage.
+      ["draw-movie", "surface", 3], ["draw-cast", "surface", 3], ["draw-ring", "surface", 3], ["draw-line", "surface", 3],
     ]) {
       const ratio = contrast(c[fg], c[bg]);
       assert.ok(ratio >= floor, `${name}: ${fg} on ${bg} is ${ratio.toFixed(2)}, needs ${floor}`);
     }
+  }
+});
+
+// ------------------------------------------------------------------ the drawing
+
+const PHONE_STAGE = { width: 356, height: 355 };     // the stage's drawing area at 390 x 844
+const DESK_STAGE = { width: 686, height: 530 };      // and at 1280 x 900
+const drawing = (overrides = {}) => app.drawingSet(model, Object.assign(
+  { minRevenue: million(100), minEpisodes: 10, sharedOnly: false, query: "", batches: 1 }, overrides));
+const EVERY_SETTING = SETTINGS.flatMap((bar) => app.EPISODE_STEPS.map((eps) => ({ minRevenue: million(bar), minEpisodes: eps })));
+
+test("the episode filter has the five steps the picker shows, and 10 is where the lists split", () => {
+  assert.deepEqual(app.EPISODE_STEPS, [1, 5, 10, 50, 100]);
+  assert.deepEqual(options("eps"), app.EPISODE_STEPS);
+  assert.match(read("index.html"), /<option value="10" selected>10 episodes<\/option>/);
+  assert.equal(app.REGULAR_MIN_EPISODES, 10);
+});
+
+test("who is drawn: cast members at or over the episode setting with a hit; every hit of theirs; a line per credit", () => {
+  for (const setting of EVERY_SETTING) {
+    const set = drawing(Object.assign({ batches: 99 }, setting));
+    const want = [...model.byId.values()].filter((p) => p.episodes >= setting.minEpisodes)
+      .map((p) => app.tally(p, setting.minRevenue)).filter((e) => e.hits.length);
+    assert.equal(set.people.length, want.length);
+    assert.equal(set.total, want.length);
+    assert.ok(set.people.every((item) => item.person.episodes >= setting.minEpisodes && item.hits.length > 0));
+    const movieIds = new Set(want.flatMap((e) => e.hits.map((c) => c.movie.id)));
+    assert.deepEqual(new Set(set.movies.map((m) => m.movie.id)), movieIds);
+    assert.ok(set.movies.every((m) => m.movie.revenue >= setting.minRevenue), "only hits are drawn");
+    assert.equal(set.lines, want.reduce((sum, e) => sum + e.hits.length, 0));
+    assert.equal(set.shared, set.movies.filter((m) => m.cast.length >= 2).length);
+    assert.equal(set.leftOut, [...model.byId.values()].filter((p) => p.episodes >= setting.minEpisodes).length - want.length);
+  }
+});
+
+test("the cap: 40 cast members at a time, the ones with the most hits, ties by episodes", () => {
+  assert.equal(app.BATCH, 40);
+  const one = drawing({ minEpisodes: 1 });
+  assert.equal(one.people.length, 40);
+  assert.ok(one.total > 40);
+  for (let i = 1; i < one.people.length; i++) {
+    const a = one.people[i - 1], b = one.people[i];
+    assert.ok(a.hits.length > b.hits.length || (a.hits.length === b.hits.length && a.person.episodes >= b.person.episodes));
+  }
+  const two = drawing({ minEpisodes: 1, batches: 2 });
+  assert.equal(two.people.length, 80);
+  assert.deepEqual(two.people.slice(0, 40).map((i) => i.person.id), one.people.map((i) => i.person.id));
+  assert.deepEqual(two.groups.map((g) => g.length), [40, 40]);
+  assert.equal(drawing().people.length, drawing().total, "no cap at the default");
+});
+
+test("the hard ceilings: 2,000 bodies, 10,000 lines, 150 labels", () => {
+  assert.deepEqual([app.MAX_BODIES, app.MAX_LINES, app.MAX_LABELS], [2000, 10000, 150]);
+  assert.equal(app.withinCaps(2000, 10000), true);
+  assert.equal(app.withinCaps(2001, 0), false);
+  assert.equal(app.withinCaps(0, 10001), false);
+  // The real data never reaches them, even with every group shown at the widest setting.
+  const widest = drawing({ minRevenue: million(25), minEpisodes: 1, batches: 99 });
+  assert.equal(app.withinCaps(widest.people.length + widest.movies.length + widest.hollow.length, widest.lines), true);
+});
+
+test("the shared-only switch keeps movies with two or more of the drawn cast, and only their cast members", () => {
+  const set = drawing({ sharedOnly: true });
+  assert.ok(set.movies.length > 0);
+  assert.ok(set.movies.every((m) => m.cast.length >= 2));
+  assert.equal(set.shared, set.movies.length);
+  assert.ok(set.people.every((item) => item.shown.length > 0));
+  assert.equal(set.movies.length, drawing().shared);
+});
+
+test("search in the drawing: a matching cast member stays with every movie; a matching movie stays with its cast", () => {
+  const byName = drawing({ query: app.fold("Kirk Gleason") });
+  assert.equal(byName.people.length, 1);
+  assert.equal(byName.people[0].found, true);
+  assert.equal(byName.movies.length, byName.people[0].hits.length);
+  const byTitle = drawing({ query: app.fold("GUARDIANS of the") });
+  assert.ok(byTitle.movies.length >= 1);
+  assert.ok(byTitle.movies.every((m) => m.found && /guardians of the/i.test(m.movie.title)));
+  assert.ok(byTitle.people.length >= 2 && byTitle.people.every((item) => !item.found));
+  assert.equal(byTitle.beforeSearch, drawing().total);
+  assert.equal(drawing({ query: "zzzzqq" }).people.length, 0);
+  assert.equal(drawing({ query: ".*" }).people.length, 0, "never read as a pattern");
+});
+
+test("order around the middle: cast members who share a movie sit next to each other", () => {
+  const order = drawing().groups[0];
+  const at = (id) => order.findIndex((item) => item.person.id === id);
+  let adjacent = 0, pairs = 0;
+  for (const movie of drawing().movies.filter((m) => m.cast.length === 2)) {
+    pairs += 1;
+    if (Math.abs(at(movie.cast[0].person.id) - at(movie.cast[1].person.id)) === 1) { adjacent += 1; }
+  }
+  assert.ok(pairs >= 1);
+  assert.equal(adjacent, pairs);
+  assert.equal(new Set(order.map((item) => item.person.id)).size, order.length);
+});
+
+test("size: radius is R_max times the square root of box office over the largest; no floor; one scale", () => {
+  assert.deepEqual([app.sizesFor(356).rMax, app.sizesFor(686).rMax], [24, 32]);
+  assert.equal(app.movieRadius(model.maxRevenue, model.maxRevenue, 24), 24);
+  assert.equal(app.movieRadius(0, model.maxRevenue, 24), 0);
+  assert.ok(Math.abs(app.movieRadius(model.maxRevenue / 4, model.maxRevenue, 24) - 12) < 1e-9, "a quarter of the box office is half the radius");
+  assert.ok(app.movieRadius(25e6, model.maxRevenue, 24) < 2.3, "a $25 million movie is not padded up");
+  for (const stage of [PHONE_STAGE, DESK_STAGE]) {
+    for (const bar of [25, 100]) {
+      const set = drawing({ minRevenue: million(bar) });
+      const layout = app.layoutScene(set, stage, model.maxRevenue);
+      const movies = layout.bodies.filter((b) => b.kind === "m");
+      const biggest = movies.reduce((a, b) => (a.r > b.r ? a : b));
+      for (const body of movies) {
+        const revenue = model.movieById.get(body.id).revenue;
+        // Disc area on screen is in proportion to box office: r squared over revenue is one constant.
+        assert.ok(Math.abs((body.r * body.r) / revenue - (biggest.r * biggest.r) / model.movieById.get(biggest.id).revenue) < 1e-12);
+        assert.ok(Math.abs(body.r - layout.rMax * Math.sqrt(revenue / model.maxRevenue)) < 1e-9);
+      }
+      assert.ok(layout.bodies.filter((b) => b.kind === "p").every((b) => b.r === app.CUBE / 2), "every cube is one size");
+    }
+  }
+});
+
+test("positions: the same input gives the same numbers, all finite, with no randomness in the sources", () => {
+  for (const setting of EVERY_SETTING) {
+    for (const stage of [PHONE_STAGE, DESK_STAGE]) {
+      const first = app.layoutScene(drawing(setting), stage, model.maxRevenue);
+      const again = app.layoutScene(drawing(setting), stage, model.maxRevenue);
+      assert.deepEqual(first, again);
+      for (const body of first.bodies) {
+        assert.ok([body.x, body.y, body.z, body.r].every(Number.isFinite), body.key);
+      }
+      assert.ok(first.fit > 0 && first.fit <= 1);
+      assert.equal(first.bodies.length, new Set(first.bodies.map((b) => b.key)).size, "each body once");
+    }
+  }
+  for (const name of ["logic.js", "app.js", "stage.js"]) {
+    assert.doesNotMatch(read(name), /Math\.random|Date\.now\(\)\s*%|performance\.now/, name);
+  }
+});
+
+test("the starting view fits everything in the stage with the 16 px margin; at the default nothing is drawn smaller than its size", () => {
+  for (const setting of EVERY_SETTING) {
+    for (const stage of [PHONE_STAGE, DESK_STAGE]) {
+      const layout = app.layoutScene(drawing(setting), stage, model.maxRevenue);
+      const view = app.resetView(layout, stage);
+      for (const body of layout.bodies) {
+        const at = app.project(view, body), edge = app.reach(body) * view.zoom;
+        assert.ok(at.x - edge >= app.MARGIN - 0.5 && at.x + edge <= stage.width - app.MARGIN + 0.5, "x " + body.key);
+        assert.ok(at.y - edge >= app.MARGIN - 0.5 && at.y + edge <= stage.height - app.MARGIN + 0.5, "y " + body.key);
+      }
+    }
+  }
+  assert.equal(app.layoutScene(drawing(), PHONE_STAGE, model.maxRevenue).fit, 1);
+  assert.equal(app.layoutScene(drawing(), DESK_STAGE, model.maxRevenue).fit, 1);
+});
+
+test("at the default, no body starts out hidden behind another", () => {
+  for (const stage of [PHONE_STAGE, DESK_STAGE]) {
+    const layout = app.layoutScene(drawing(), stage, model.maxRevenue);
+    assert.equal(app.hiddenBodies(layout.bodies, app.resetView(layout, stage)), 0);
+  }
+});
+
+test("a later group goes outside, and what was drawn does not move", () => {
+  const setting = { minEpisodes: 1 };
+  const one = app.layoutScene(drawing(Object.assign({ batches: 1 }, setting)), DESK_STAGE, model.maxRevenue);
+  const two = app.layoutScene(drawing(Object.assign({ batches: 2 }, setting)), DESK_STAGE, model.maxRevenue);
+  const later = new Map(two.bodies.map((b) => [b.key, b]));
+  for (const body of one.bodies) {
+    const now = later.get(body.key);
+    assert.deepEqual([now.x, now.y, now.z, now.r], [body.x, body.y, body.z, body.r], body.key);
+  }
+  const far = (b) => Math.hypot(b.x, b.y, b.z);
+  const firstCubes = one.bodies.filter((b) => b.kind === "p"), firstKeys = new Set(one.bodies.map((b) => b.key));
+  const newCubes = two.bodies.filter((b) => b.kind === "p" && !firstKeys.has(b.key));
+  assert.equal(newCubes.length, 40);
+  assert.ok(Math.min(...newCubes.map(far)) > firstCubes.map(far).sort((a, b) => a - b)[Math.floor(firstCubes.length / 2)], "new cubes sit farther out");
+  assert.ok(two.lines.length > one.lines.length);
+});
+
+test("lines join each drawn movie to each drawn cast member in it; the hollow movie has none", () => {
+  const set = drawing();
+  const layout = app.layoutScene(set, PHONE_STAGE, model.maxRevenue);
+  assert.equal(layout.lines.length, set.lines);
+  const drawnPairs = new Set(layout.lines.map(([a, b]) => layout.bodies[a].key + ">" + layout.bodies[b].key));
+  for (const movie of set.movies) {
+    for (const entry of movie.cast) { assert.ok(drawnPairs.has("m" + movie.movie.id + ">p" + entry.person.id)); }
+  }
+  const hollow = layout.bodies.filter((b) => b.hollow);
+  assert.equal(hollow.length, set.hollow.length);
+  for (const body of hollow) {
+    assert.ok(layout.lines.every(([a, b]) => layout.bodies[a] !== body && layout.bodies[b] !== body));
+  }
+});
+
+test("the 2026-12-08 pull: the drawing at the default", { skip: !FIRST_PULL }, () => {
+  const set = drawing();
+  assert.deepEqual([set.people.length, set.movies.length, set.shared, set.lines, set.leftOut], [26, 75, 5, 80, 18]);
+  assert.deepEqual(set.groups[0].slice(0, 5).map((item) => item.person.firstCharacter),
+    ["Sookie St. James", "Kirk Gleason", "Mitchum Huntzberger", "Morey Dell", "Dean Forester"]);
+  assert.deepEqual(set.hollow.map((h) => [h.movie.title, h.person.name]), [["The Sisterhood of the Traveling Pants", "Alexis Bledel"]]);
+  assert.equal(drawing({ minRevenue: million(25) }).hollow.length, 0, "at $25 million it is a hit and is drawn like any other");
+  assert.equal(model.movieById.get(set.movies[0].movie.id).title, "Avengers: Endgame");
+});
+
+test("labels: wrapped by words, never cut; placed without touching each other, a body or the edge; own body nearest", () => {
+  const measure = (text) => text.length * 7;
+  assert.deepEqual(app.labelBox("Mitchum Huntzberger", measure, 140, 18), { lines: ["Mitchum Huntzberger"], w: 135, h: 18 });
+  assert.deepEqual(app.labelBox("Mitchum Huntzberger", measure, 132, 18), { lines: ["Mitchum", "Huntzberger"], w: 79, h: 36 });
+  assert.deepEqual(app.labelBox("Mission: Impossible - The Final Reckoning", measure, 132, 18).lines,
+    ["Mission:", "Impossible - The", "Final Reckoning"]);
+  assert.deepEqual(app.labelBox("Supercalifragilisticexpialidocious", measure, 50, 18).lines, ["Supercalifragilisticexpialidocious"]);
+
+  const bounds = { width: 300, height: 200 };
+  const bodies = [
+    { x: 60, y: 60, r: 10, shown: true, kind: "m" }, { x: 120, y: 60, r: 10, shown: true, kind: "m" },
+    { x: 290, y: 190, r: 6, shown: true, kind: "m" }, { x: 60, y: 100, r: 8, shown: true, kind: "m" },
+  ];
+  const candidates = bodies.map((b, i) => ({ self: i, x: b.x, y: b.y, r: b.r, w: 70, h: 18, always: false }));
+  const places = app.placeLabels(candidates, bodies, bounds, 150);
+  const rects = places.map((p, i) => p && { l: p.left, t: p.top, r: p.left + 70, b: p.top + 18, i });
+  for (const a of rects.filter(Boolean)) {
+    assert.ok(a.l >= 2 && a.t >= 2 && a.r <= bounds.width - 2 && a.b <= bounds.height - 2, "inside the stage");
+    for (const b of rects.filter(Boolean)) {
+      if (a !== b) { assert.ok(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t, "labels do not overlap"); }
+    }
+    for (const [j, body] of bodies.entries()) {
+      const dx = Math.max(a.l - body.x, 0, body.x - a.r), dy = Math.max(a.t - body.y, 0, body.y - a.b);
+      assert.ok(Math.hypot(dx, dy) >= body.r, "label " + a.i + " clear of body " + j);
+    }
+  }
+  assert.ok(places.filter(Boolean).length >= 2);
+  // Two bodies whose labels want the same place: the second takes another, and they do not touch.
+  const pair = [{ x: 100, y: 60, r: 4, shown: true, kind: "m" }, { x: 150, y: 60, r: 4, shown: true, kind: "m" }];
+  const both = app.placeLabels(pair.map((b, i) => ({ self: i, x: b.x, y: b.y, r: b.r, w: 70, h: 18, always: i === 1 })), pair, bounds, 150);
+  assert.deepEqual(both.map((place) => place.side), ["below", "above"]);
+  assert.ok(both[1].top + 18 <= both[0].top, "even a label that is always shown never sits on another label");
+  assert.equal(app.placeLabels(candidates, bodies, bounds, 1).filter(Boolean).length, 1, "the label ceiling holds");
+  // A label that fits nowhere is left out, not squeezed: a stage too small for it.
+  assert.deepEqual(app.placeLabels([{ self: 0, x: 20, y: 20, r: 10, w: 70, h: 18 }], [{ x: 20, y: 20, r: 10, shown: true, kind: "m" }], { width: 60, height: 40 }, 150), [null]);
+  // "always" (the selection) may sit over another body, never over a label already placed.
+  const crowded = [{ x: 100, y: 100, r: 6, shown: true, kind: "m" }];
+  for (let k = 0; k < 40; k++) { crowded.push({ x: 40 + (k % 8) * 20, y: 60 + Math.floor(k / 8) * 20, r: 9, shown: true, kind: "m" }); }
+  assert.equal(app.placeLabels([{ self: 0, x: 100, y: 100, r: 6, w: 70, h: 18, always: false }], crowded, bounds, 150)[0], null);
+  assert.notEqual(app.placeLabels([{ self: 0, x: 100, y: 100, r: 6, w: 70, h: 18, always: true }], crowded, bounds, 150)[0], null);
+});
+
+test("a tap picks the nearest body within 22 px, or inside a big disc; ties go to the cast member, then the larger movie", () => {
+  assert.equal(app.PICK_REACH, 22);
+  const bodies = [{ x: 100, y: 100, r: 3, kind: "m" }, { x: 160, y: 100, r: 15, kind: "p" }, { x: 300, y: 100, r: 60, kind: "m" }];
+  assert.equal(app.pickBody(bodies, 110, 100), 0);
+  assert.equal(app.pickBody(bodies, 100, 121.9), 0, "a 3 px dot is reachable from 21.9 px away");
+  assert.equal(app.pickBody(bodies, 100, 123), -1);
+  assert.equal(app.pickBody(bodies, 130, 100), -1, "30 px from both: out of reach of either");
+  assert.equal(app.pickBody([{ x: 100, y: 100, r: 3, kind: "m" }, { x: 140, y: 100, r: 15, kind: "p" }], 120, 100), 1, "tie: the cast member");
+  assert.equal(app.pickBody([{ x: 100, y: 100, r: 3, kind: "m" }, { x: 140, y: 100, r: 9, kind: "m" }], 120, 100), 1, "tie: the larger movie");
+  assert.equal(app.pickBody(bodies, 350, 100), 2, "inside a large disc, past 22 px from its center");
+  assert.equal(app.pickBody(bodies, 10, 10), -1);
+});
+
+test("numbers are made safe before they reach a buffer", () => {
+  assert.equal(app.clamp(NaN, -5, 5), 0);
+  assert.equal(app.clamp(Infinity, -5, 5), 0);
+  assert.equal(app.clamp("7", -5, 5), 5);
+  assert.equal(app.clamp(undefined, 1, 9), 1);
+  assert.equal(app.clamp(-3, -5, 5), -3);
+  // A stage with nonsense for a size still gives finite positions.
+  const layout = app.layoutScene(drawing(), { width: NaN, height: -40 }, model.maxRevenue);
+  assert.ok(layout.bodies.every((b) => [b.x, b.y, b.z, b.r].every(Number.isFinite)) && Number.isFinite(layout.fit));
+});
+
+test("layout works on copies: the data file's records are untouched", () => {
+  app.layoutScene(drawing({ minEpisodes: 1, batches: 3 }), DESK_STAGE, model.maxRevenue);
+  for (const p of data.people) { assert.deepEqual(Object.keys(p), ["id", "name", "episodes", "characters"]); }
+  for (const m of data.movies) { assert.deepEqual(Object.keys(m), ["id", "title", "year", "revenue", "cast"]); }
+});
+
+// ------------------------------------------------------------------ the vendored library and the sources
+
+const VENDOR = path.join(ROOT, "vendor", "three");
+const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+
+test("vendor/three holds exactly the four files, and each matches the hash in the README", () => {
+  assert.deepEqual(fs.readdirSync(VENDOR).sort(), ["LICENSE", "OrbitControls.js", "three.core.js", "three.module.js"]);
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, "vendor")), ["three"]);
+  const readme = read("README.md");
+  for (const name of fs.readdirSync(VENDOR)) {
+    assert.ok(readme.includes("`vendor/three/" + name + "` | `" + sha256(path.join(VENDOR, name)) + "`"), name + " is " + sha256(path.join(VENDOR, name)));
+  }
+  assert.match(fs.readFileSync(path.join(VENDOR, "LICENSE"), "utf8"), /The MIT License/);
+  const bytes = fs.readdirSync(VENDOR).reduce((sum, name) => sum + fs.statSync(path.join(VENDOR, name)).size, 0);
+  assert.ok(bytes < 2.5 * 1024 * 1024, "under 2.5 MB: " + bytes);
+});
+
+test("the entry script's integrity value in index.html is the sha384 of stage.js, and the README records it", () => {
+  const sri = "sha384-" + crypto.createHash("sha384").update(fs.readFileSync(path.join(ROOT, "stage.js"))).digest("base64");
+  const tags = [...read("index.html").matchAll(/<script[^>]*>/g)].map((m) => m[0]);
+  assert.deepEqual(tags, ['<script src="data/cast.js">', '<script src="logic.js">',
+    `<script type="module" src="stage.js" id="stage-script" integrity="${sri}">`, '<script src="app.js">'], "expected integrity " + sri);
+  assert.ok(read("README.md").includes(sri), "README should record " + sri);
+  assert.doesNotMatch(read("index.html"), /importmap|crossorigin|nomodule|modulepreload|\sasync/);
+});
+
+test("vendored code: relative imports only, and none of the sinks the review barred", () => {
+  const files = ["three.module.js", "three.core.js", "OrbitControls.js"].map((name) => [name, fs.readFileSync(path.join(VENDOR, name), "utf8")]);
+  const sinks = /eval\(|new Function|[^a-zA-Z.]Function\(|innerHTML|outerHTML|insertAdjacentHTML|document\.write|new Worker|WebSocket|sendBeacon|importScripts|WEBGL_debug_renderer_info|UNMASKED|localStorage|sessionStorage|document\.cookie|postMessage|cssText|setAttribute\( *['"]style|createElement\( *['"](style|script)/;
+  for (const [name, text] of files) {
+    assert.doesNotMatch(text, /from *['"]three['"]/, name);
+    const hits = text.split("\n").filter((line) => sinks.test(line));
+    assert.deepEqual(hits, [], name);
+    for (const spec of [...text.matchAll(/^\s*(?:import|export)[^;]*?from\s*['"]([^'"]+)['"]/gm)].map((m) => m[1])) {
+      assert.match(spec, /^\.\/three\.(module|core)\.js$/, name + " imports " + spec);
+    }
+  }
+  // The one edit: OrbitControls reaches three by a relative path.
+  assert.match(files[2][1], /\} from '\.\/three\.module\.js';/);
+});
+
+test("our own scripts: named imports from the vendored files only, no loaders, no sinks, no export of the picture", () => {
+  const own = ["app.js", "logic.js", "stage.js"].map((name) => [name, read(name)]);
+  const stage = read("stage.js");
+  const imports = [...stage.matchAll(/^import\s+([\s\S]*?)\s+from\s+"([^"]+)";/gm)];
+  assert.deepEqual(imports.map((m) => m[2]), ["./vendor/three/three.module.js", "./vendor/three/OrbitControls.js"]);
+  const names = imports[0][1].replace(/[{}\s]/g, "").split(",").filter(Boolean);
+  assert.deepEqual(names, ["AmbientLight", "BackSide", "BoxGeometry", "BufferGeometry", "Color", "DirectionalLight", "DoubleSide",
+    "Float32BufferAttribute", "InstancedMesh", "Mesh", "MeshBasicMaterial", "MeshLambertMaterial", "Object3D", "OrthographicCamera",
+    "Scene", "SphereGeometry", "Vector3", "WebGLRenderer"]);
+  assert.equal(imports[1][1], "{ OrbitControls }");
+  const barred = [
+    ["a namespace or dynamic import", /import\s+\*\s+as|import\(/],
+    ["a loader or a barred class", /Loader|LoadingManager|\bCache\b|ImageUtils|Audio|VideoTexture|CompressedTexture|WebGPU|XR|TextGeometry/],
+    ["a markup sink", /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|createContextualFragment|DOMParser|setAttribute\(['"](href|src|on|style)|cssText/],
+    ["a simulation or a standing timer", /\.restart\(|alphaTarget|setInterval|setAnimationLoop/],
+    ["a device read", /debug_renderer|UNMASKED|hardwareConcurrency|deviceMemory|getExtension/],
+    ["an export of the picture", /preserveDrawingBuffer|toDataURL|toBlob|captureStream|MediaRecorder|readPixels|navigator\.(share|clipboard)/],
+    ["storage or a way out", /localStorage|sessionStorage|document\.cookie|postMessage|window\.open|location\s*=|listenToKeyEvents/],
+    ["a relationship word", /related|friend|cluster|closest|circle of|flop/i],
+  ];
+  for (const [name, text] of own.concat([["index.html", read("index.html")]])) {
+    for (const [what, pattern] of barred) { assert.doesNotMatch(text, pattern, name + ": " + what); }
+    assert.deepEqual((text.match(/orbit/gi) || []).filter((word) => word !== "Orbit"), [], name);
+  }
+  assert.deepEqual(stage.match(/Orbit\w*/g).filter((word) => word !== "OrbitControls"), []);
+  assert.equal((stage.match(/requestAnimationFrame/g) || []).length, 1, "one place asks for a frame");
+  assert.equal((read("app.js") + read("logic.js")).includes("requestAnimationFrame"), false);
+  assert.match(stage, /failIfMajorPerformanceCaveat: true/);
+  assert.match(stage, /setPixelRatio\(Math\.min\(ratio, MAX_PIXEL_RATIO\)\)/);
+  assert.match(stage, /const MAX_PIXEL_RATIO = 2;/);
+  // Only the source's own site and nothing else, in the page and the scripts.
+  for (const [name, text] of own.concat([["index.html", read("index.html")]])) {
+    assert.deepEqual((text.match(/https?:\/\/[^\s"')]+/g) || []).filter((url) => url !== "https://www.themoviedb.org/"), [], name);
+  }
+});
+
+test("the page never says film, 3D, WebGL or screen time, and uses no solar system words", () => {
+  const html = read("index.html").replace(/<script[^>]*>|<meta[^>]*>|<link[^>]*>/g, "");
+  const visible = html.replace(/<[^>]+>/g, " ") + " " + [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]).join(" ");
+  const strings = [...(read("app.js")).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).filter((s) => / /.test(s)).join(" ");
+  for (const [where, text] of [["index.html", visible], ["app.js strings", strings]]) {
+    assert.doesNotMatch(text, /\bfilms?\b|\b3D\b|WebGL|three\.js|screen time|time on screen|\bminutes\b|role size|\bnode\b|\bedge\b|\bgraph\b|network|\bcanvas\b|\bcamera\b|rotate|\bspin\b/i, where);
+    assert.doesNotMatch(text, /\bsun\b|planet|\bmoon\b|galaxy|universe|constellation|solar/i, where);
   }
 });

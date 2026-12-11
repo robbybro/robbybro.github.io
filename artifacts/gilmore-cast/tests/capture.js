@@ -1,0 +1,368 @@
+/* Takes the review stills of the page, and the measurements a still cannot show.
+ *
+ *     PLAYWRIGHT_PATH=<folder holding the playwright module> node artifacts/gilmore-cast/tests/capture.js <url> <output folder> [folder]
+ *
+ * <url> is the page, for example https://robbybro.com/artifacts/gilmore-cast/ . With the optional third
+ * argument the same address is answered from that folder instead of the network (to try a change before
+ * it is published); nothing is served on a port.
+ *
+ * A still cannot show turning, so every view is a fixed one, reached through the page's own buttons and
+ * keys: nothing here reaches into the page to move the camera. Stills are at scale 1, except share-390.png
+ * and share-1280.png at scale 2. evidence.json holds the numbers: sizes, counts, frame counts, console
+ * output, the hosts each page asked for.
+ *
+ * Chromium is started with its GPU on, because the drawing refuses software rendering; the fallback still
+ * comes from a second browser started without it. Chromium cannot start inside a command sandbox.
+ */
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+
+if (!process.env.PLAYWRIGHT_PATH || process.argv.length < 4) {
+  console.error("usage: PLAYWRIGHT_PATH=<folder> node capture.js <url> <output folder> [folder to answer from]");
+  process.exit(2);
+}
+const { chromium } = require(process.env.PLAYWRIGHT_PATH);
+const URL_BASE = process.argv[2].replace(/[?#].*$/, "");
+const OUT = path.resolve(process.argv[3]);
+const LOCAL = process.argv[4] ? path.resolve(process.argv[4]) : null;
+const GPU_ARGS = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+const PHONE = { width: 390, height: 844 };
+const SHORT = { width: 390, height: 667 };
+const DESK = { width: 1280, height: 900 };
+const evidence = { url: URL_BASE, taken: new Date().toISOString(), stills: [], pages: [] };
+
+fs.mkdirSync(OUT, { recursive: true });
+
+async function open(browser, size, { query = "", context: extra = {}, wait = true } = {}) {
+  const context = await browser.newContext(Object.assign({ viewport: size, deviceScaleFactor: 1, hasTouch: size.width < 500, isMobile: size.width < 500 }, extra));
+  const page = await context.newPage();
+  const record = { size: size.width + "x" + size.height, query, console: [], hosts: new Set() };
+  evidence.pages.push(record);
+  page.on("console", (m) => record.console.push(m.type() + ": " + m.text()));
+  page.on("pageerror", (e) => record.console.push("pageerror: " + e.message));
+  page.on("request", (request) => record.hosts.add(new URL(request.url()).host));
+  if (LOCAL) {
+    const base = new URL(URL_BASE);
+    await page.route("**/*", (route) => {
+      const target = new URL(route.request().url());
+      if (target.host !== base.host || !target.pathname.startsWith(base.pathname)) { return route.abort(); }
+      const file = path.join(LOCAL, target.pathname.slice(base.pathname.length) || "index.html");
+      if (!file.startsWith(LOCAL) || !fs.existsSync(file)) { return route.fulfill({ status: 404, body: "" }); }
+      return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)], body: fs.readFileSync(file) });
+    });
+  }
+  await page.goto(URL_BASE + query);
+  if (wait) {
+    await page.waitForSelector("#app:not([hidden])");
+    await drew(page);
+  }
+  return page;
+}
+
+const inspect = (page) => page.evaluate(() => window.GilmoreCastPage.inspect());
+const drew = (page) => page.waitForFunction(() => {
+  const now = window.GilmoreCastPage && window.GilmoreCastPage.inspect();
+  return Boolean(now) && now.frames > 0;
+});
+async function settled(page) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  return inspect(page);
+}
+async function press(page, id, times = 1) {
+  for (let i = 0; i < times; i++) { await page.locator("#" + id).click({ force: true }); }
+  return settled(page);
+}
+async function still(page, name, what, target) {
+  const file = path.join(OUT, name + ".png");
+  if (target === "page") {
+    await page.screenshot({ path: file, fullPage: true });
+  } else if (target) {
+    await page.locator(target).screenshot({ path: file });
+  } else {
+    await page.screenshot({ path: file });
+  }
+  const view = page.viewportSize();
+  evidence.stills.push({ file: name + ".png", viewport: view.width + "x" + view.height, shows: what, taken: new Date().toISOString() });
+}
+const counts = (now) => ({
+  castMembers: now.bodies.filter((b) => b.kind === "p").length,
+  movies: now.bodies.filter((b) => b.kind === "m" && !b.hollow).length,
+  castMembersLabelled: now.bodies.filter((b) => b.kind === "p" && b.labelled).length,
+  movieTitlesLabelled: now.bodies.filter((b) => b.kind === "m" && !b.hollow && b.labelled).length,
+  lines: now.lines, turn: now.turn, tilt: now.tilt, zoom: now.zoom,
+});
+const idOf = (page, actor) => page.evaluate((name) => String(window.GILMORE_CAST.people.filter((p) => p.name === name)[0].id), actor);
+async function tapBody(page, key) {
+  await page.locator("#stage-view").scrollIntoViewIfNeeded();
+  const at = (await inspect(page)).bodies.find((b) => b.key === key);
+  const edge = await page.locator("#stage-view").boundingBox();
+  await page.mouse.click(edge.x + at.x, edge.y + at.y);
+  return settled(page);
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: GPU_ARGS });
+  evidence.browser = "Chromium " + browser.version();
+  // Proof the browser is on the GPU, read on a blank page of this script's own, never in the shipped page.
+  const probe = await (await browser.newContext()).newPage();
+  evidence.hardwareWebGL = await probe.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    return gl ? gl.getParameter(gl.VERSION) : null;
+  });
+  await probe.context().close();
+  if (!evidence.hardwareWebGL) { throw new Error("this browser gave no hardware WebGL context; the drawing cannot be captured"); }
+
+  for (const size of [PHONE, DESK]) {
+    const w = size.width;
+    evidence[w] = {};
+
+    // 1. The starting view, twice with a fresh load between: the layout is the same every time.
+    let page = await open(browser, size);
+    const first = await settled(page);
+    await still(page, `01-reset-${w}-a`, "Starting view (turn 0, tilt 20 degrees, zoom 1), stage only", "#stage");
+    await page.reload();
+    await page.waitForSelector("#app:not([hidden])");
+    await drew(page);
+    const second = await settled(page);
+    await still(page, `01-reset-${w}-b`, "The same after a reload", "#stage");
+    evidence[w].reset = counts(first);
+    evidence[w].sameBodiesAfterReload = JSON.stringify(first.bodies) === JSON.stringify(second.bodies);
+    evidence[w].samePixelsAfterReload = fs.readFileSync(path.join(OUT, `01-reset-${w}-a.png`)).equals(fs.readFileSync(path.join(OUT, `01-reset-${w}-b.png`)));
+    evidence[w].camera = first.camera;
+    evidence[w].stageBox = await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, height: r.height, width: r.width }; });
+    evidence[w].firstScreen = await page.evaluate(() => Object.fromEntries(["h1", "#bar", "#eps", "#draw-status", ".summary", "#stage", "#drag-switch", "#zoom-in", "#turn-left"]
+      .map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, [Math.round(r.top), Math.round(r.bottom)]]; })));
+    evidence[w].ariaHidden = await page.evaluate(() => [document.querySelector("#stage canvas").getAttribute("aria-hidden"), document.getElementById("stage-labels").getAttribute("aria-hidden")]);
+    // Body positions: none in the 16 px margin, and how many labels overlap each other (none may).
+    const edge = await page.locator("#stage-view").boundingBox();
+    evidence[w].bodiesInsideMargin = first.bodies.every((b) => b.x - b.r >= 15.5 && b.y - b.r >= 15.5 && b.x + b.r <= edge.width - 15.5 && b.y + b.r <= edge.height - 15.5);
+    evidence[w].labels = await page.locator("#stage-labels .label").evaluateAll((nodes) => {
+      const boxes = nodes.map((n) => n.getBoundingClientRect());
+      let overlaps = 0;
+      boxes.forEach((a, i) => boxes.forEach((b, j) => { if (i < j && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) { overlaps += 1; } }));
+      return { count: nodes.length, overlaps, sizes: [...new Set(nodes.map((n) => getComputedStyle(n).fontSize))], text: nodes.map((n) => n.innerText.replace(/\n/g, " ")) };
+    });
+
+    // 11. The size key beside bodies of the same amounts.
+    await still(page, `11-size-key-${w}`, "Starting view with the controls and the key under it", "#drawing");
+    evidence[w].sizeKey = await page.evaluate(() => {
+      const now = window.GilmoreCastPage.inspect();
+      const revenue = new Map(window.GILMORE_CAST.movies.map((m) => ["m" + m.id, [m.title, m.revenue]]));
+      const discs = [...document.querySelectorAll(".key-sizes li")].map((li) => ({ label: li.innerText.trim(), diameterPx: li.querySelector(".disc").getBoundingClientRect().width }));
+      const drawn = now.bodies.filter((b) => b.kind === "m" && !b.hollow).map((b) => ({ title: revenue.get(b.key)[0], revenue: revenue.get(b.key)[1], diameterPx: Math.round(b.r * 200) / 100 }))
+        .sort((a, b) => b.revenue - a.revenue);
+      const nearest = (amount) => drawn.reduce((best, m) => (Math.abs(m.revenue - amount) < Math.abs(best.revenue - amount) ? m : best));
+      return { key: discs, largestDrawn: drawn[0], smallestDrawn: drawn[drawn.length - 1],
+        drawnNearest: { "$100 million": nearest(100e6), "$500 million": nearest(500e6), "$2 billion": nearest(2e9) },
+        areaPerDollarSpread: (() => { const k = drawn.map((m) => m.diameterPx * m.diameterPx / m.revenue); return (Math.max(...k) - Math.min(...k)) / Math.max(...k); })() };
+    });
+
+    // 15. Nothing is drawn while nothing changes.
+    const idleBefore = (await inspect(page)).frames;
+    await page.waitForTimeout(5000);
+    evidence[w].framesInFiveIdleSeconds = (await inspect(page)).frames - idleBefore;
+
+    // 2. Turned a quarter and a half turn; 3. from above and from below; 5. zoomed out.
+    evidence[w].turn90 = counts(await press(page, "turn-right", 6));
+    await still(page, `02-turn-90-${w}`, "Six presses of Turn right", "#stage");
+    evidence[w].turn180 = counts(await press(page, "turn-right", 6));
+    await still(page, `02-turn-180-${w}`, "Twelve presses of Turn right", "#stage");
+    await press(page, "reset-view");
+    evidence[w].tiltTop = counts(await press(page, "tilt-up", 6));
+    await still(page, `03-tilt-top-${w}`, "Tilt up to the limit (80 degrees): from above", "#stage");
+    evidence[w].tiltBottom = counts(await press(page, "tilt-down", 16));
+    await still(page, `03-tilt-bottom-${w}`, "Tilt down to the limit (80 degrees below level)", "#stage");
+    await press(page, "reset-view");
+    evidence[w].zoomOut = counts(await press(page, "zoom-out", 2));
+    await still(page, `05-zoom-out-${w}`, "Zoom out to the limit (half the starting view)", "#stage");
+    evidence[w].limits = await page.evaluate(() => Object.fromEntries(["zoom-in", "zoom-out", "tilt-up", "tilt-down"].map((id) => [id, document.getElementById(id).getAttribute("aria-disabled")])));
+    await press(page, "reset-view");
+
+    // 4. Zoomed in on Kirk Gleason and the movies he shares (the picker brings him to the middle).
+    const kirk = await idOf(page, "Sean Gunn");
+    await page.locator("#go-to").selectOption(kirk);
+    await page.locator("#close-details").click();
+    evidence[w].zoomIn = counts(await press(page, "zoom-in", 3));
+    await still(page, `04-zoom-in-kirk-${w}`, "Kirk Gleason brought to the middle with the picker, then three presses of Zoom in (3.4 times)", "#stage");
+    await press(page, "reset-view");
+
+    // 7. Selections, with the details under the drawing.
+    await page.locator("#go-to").selectOption(kirk);
+    await press(page, "reset-view");
+    await still(page, `07-kirk-selected-${w}`, "Kirk Gleason selected: ring, his movies ringed, the rest dimmed, details below", "#drawing");
+    await page.locator("#details-body .text-button", { hasText: "Thor: Love and Thunder, 2022" }).click();
+    await press(page, "reset-view");
+    await still(page, `07-thor-selected-${w}`, "Thor: Love and Thunder selected: its two cast members ringed", "#drawing");
+    await page.locator("#go-to").selectOption(await idOf(page, "Alexis Bledel"));
+    await press(page, "reset-view");
+    await still(page, `07-rory-selected-${w}`, "Rory Gilmore selected at $100 million: the hollow movie beside her, the under lines in the details", "#drawing");
+    await page.locator("#close-details").click();
+    await page.context().close();
+
+    // 8. The smallest and the largest setting, and a setting where no movie has two cast members.
+    page = await open(browser, size, { query: "?bar=25" });
+    evidence[w].bar25 = counts(await settled(page));
+    await still(page, `08-bar-25-${w}`, "$25 million: the smallest circles, with rings on the ones under 4 px", "#stage");
+    await page.locator("#bar").selectOption("1000");
+    evidence[w].bar1000 = counts(await settled(page));
+    await still(page, `08-bar-1000-${w}`, "$1 billion", "#stage");
+    await page.locator("#shared-only").click();
+    await settled(page);
+    await still(page, `08-none-shared-${w}`, "$1 billion with the shared-only switch on: the sentence and the two buttons", "#drawing");
+    await page.context().close();
+
+    // 9. One episode or more: the cap, then the next group.
+    page = await open(browser, size, { query: "?eps=1" });
+    const capped = await settled(page);
+    evidence[w].eps1 = Object.assign(counts(capped), { fit: capped.scale, summary: await page.locator(".summary").innerText() });
+    await still(page, `09-eps-1-${w}`, "1 episode or more: 40 cast members, the summary line above");
+    await page.locator("#draw-more").click();
+    const grown = await settled(page);
+    const where = new Map(grown.bodies.map((b) => [b.key, b]));
+    evidence[w].eps1More = Object.assign(counts(grown), {
+      earlierBodiesMoved: capped.bodies.filter((b) => where.get(b.key).x !== b.x || where.get(b.key).y !== b.y).length,
+      summary: await page.locator(".summary").innerText() });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await still(page, `09-eps-1-more-${w}`, "After Show 40 more cast members: the view is unchanged, the new group is outside");
+    // 10. Search: a guest beyond the first 40, and a movie title.
+    await page.locator("#find").fill("hamm");
+    evidence[w].searchHamm = Object.assign(counts(await settled(page)), { details: (await page.locator("#details-body").innerText()).split("\n")[0] });
+    await still(page, `10-search-hamm-${w}`, "Search for hamm at 1 episode or more", "#drawing");
+    await page.locator("#find").fill("guardians");
+    evidence[w].searchGuardians = counts(await settled(page));
+    await still(page, `10-search-guardians-${w}`, "Search for guardians", "#drawing");
+    await page.context().close();
+  }
+
+  // 6. The first screen on a phone, switch off and on; 15. touch-action, and what a finger does.
+  let page = await open(browser, PHONE);
+  const touch = () => page.locator("#stage").evaluate((n) => getComputedStyle(n).touchAction);
+  evidence.phone = { pointerCoarse: await page.evaluate(() => matchMedia("(pointer: coarse)").matches), switchOff: { touchAction: await touch(), hint: await page.locator("#stage-hint").innerText(), label: await page.locator("#drag-switch").innerText() } };
+  await still(page, "06-first-screen-390-switch-off", "First screen at 390 x 844, the drag switch off");
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (x, fromY, toY) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: fromY }] });
+    for (let step = 1; step <= 8; step++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + step * 6, y: fromY + (toY - fromY) * step / 8 }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(300);
+    const now = await settled(page);
+    return { scrollY: await page.evaluate(() => window.scrollY), turn: now.turn, tilt: now.tilt };
+  };
+  let box = await page.locator("#stage").boundingBox();
+  evidence.phone.switchOff.fingerDragOnStage = await swipe(box.x + 150, box.y + box.height / 2, box.y + box.height / 2 - 200);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator("#drag-switch").click({ force: true });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  evidence.phone.switchOn = { touchAction: await touch(), hint: await page.locator("#stage-hint").innerText(), pressed: await page.locator("#drag-switch").getAttribute("aria-pressed"),
+    outline: await page.locator("#stage").evaluate((n) => getComputedStyle(n).outlineWidth + " " + getComputedStyle(n).outlineStyle) };
+  await still(page, "06-first-screen-390-switch-on", "First screen at 390 x 844, the drag switch on (outline, hint line)");
+  box = await page.locator("#stage").boundingBox();
+  evidence.phone.switchOn.fingerDragOnStage = await swipe(box.x + 150, box.y + box.height / 2, box.y + box.height / 2 - 120);
+  const below = await page.locator("#zoom-out").boundingBox();
+  evidence.phone.switchOn.fingerDragFromButtons = await swipe(below.x + 20, below.y + 10, below.y - 250);
+  await page.context().close();
+
+  // The whole page at 390 px, from a page of its own: a full-page still makes this browser forget it is
+  // a touch screen, which would change the hint line and the switch's label in anything taken after it.
+  page = await open(browser, PHONE);
+  await still(page, "06-whole-page-390", "The whole page at 390 px, the drag switch off", "page");
+  await page.context().close();
+
+  // 13. Other phone states.
+  page = await open(browser, SHORT);
+  evidence.short = { stageVisiblePx: await page.locator("#stage").evaluate((n) => Math.round(Math.min(window.innerHeight, n.getBoundingClientRect().bottom) - n.getBoundingClientRect().top)),
+    stageHeight: await page.locator("#stage").evaluate((n) => n.getBoundingClientRect().height) };
+  await still(page, "13-first-screen-390x667", "First screen at 390 x 667");
+  await page.context().close();
+  page = await open(browser, PHONE);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await settled(page);
+  evidence.text200 = { sidewaysScroll: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+    labelSizes: await page.locator("#stage-labels .label").evaluateAll((nodes) => [...new Set(nodes.map((n) => getComputedStyle(n).fontSize))]) };
+  await still(page, "13-390-text-200", "390 px with text at 200%", "#drawing");
+  await page.context().close();
+  page = await open(browser, PHONE, { context: { colorScheme: "dark" } });
+  await still(page, "13-390-dark", "390 px, dark", "#drawing");
+  await page.context().close();
+  page = await open(browser, PHONE);
+  await page.evaluate(() => { document.documentElement.style.filter = "grayscale(1)"; });
+  await still(page, "13-390-greyscale", "390 px with color removed: cubes and spheres still tell the two kinds apart", "#drawing");
+  await page.context().close();
+  page = await open(browser, PHONE, { context: { reducedMotion: "reduce" } });
+  const calmBefore = (await inspect(page)).frames;
+  const calm = await press(page, "turn-right");
+  evidence.reducedMotion = { framesForOneButtonStep: calm.frames - calmBefore, turn: calm.turn };
+  await still(page, "13-390-reduced-motion-turn", "Reduced motion: one press of Turn right, drawn in one frame", "#stage");
+  await page.context().close();
+
+  // 14. Desktop.
+  page = await open(browser, DESK);
+  evidence.desk = { pointerCoarse: await page.evaluate(() => matchMedia("(pointer: coarse)").matches), hint: await page.locator("#stage-hint").innerText(), switchLabel: await page.locator("#drag-switch").innerText() };
+  await still(page, "14-1280-light-first-screen", "First screen at 1280 x 900, light");
+  await page.locator("#eps").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  evidence.desk.focusAfterTwoTabs = await page.evaluate(() => document.activeElement.id);
+  await still(page, "14-1280-focus-stage", "Keyboard focus on the stage");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  evidence.desk.focusAfterFourTabs = await page.evaluate(() => document.activeElement.id);
+  await page.locator("#zoom-in").scrollIntoViewIfNeeded();
+  await still(page, "14-1280-focus-button", "Keyboard focus on a button");
+  await page.context().close();
+  page = await open(browser, DESK, { context: { colorScheme: "dark" } });
+  await still(page, "14-1280-dark", "First screen at 1280 x 900, dark");
+  await page.context().close();
+
+  // 12. When the drawing cannot run: the browser drops it; scripts are off; no hardware WebGL.
+  page = await open(browser, PHONE);
+  await page.evaluate(() => document.querySelector("#stage canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  await page.waitForSelector("#stage-note:not([hidden])");
+  evidence.contextLost = { text: await page.locator("#stage-note-text").innerText(), button: await page.locator("#note-again").innerText() };
+  await still(page, "12-context-lost-390", "The browser dropped the drawing (forced by this script): the line and Try again", "#drawing");
+  await page.locator("#note-again").click();
+  await drew(page);
+  evidence.contextLost.afterTryAgain = counts(await settled(page));
+  await page.context().close();
+  page = await open(browser, PHONE, { context: { javaScriptEnabled: false }, wait: false });
+  evidence.scriptsOff = { text: await page.locator("noscript").innerText().catch(() => "") };
+  await still(page, "12-scripts-off-390", "Scripts off");
+  await page.context().close();
+  await browser.close();
+
+  const plain = await chromium.launch();
+  page = await open(plain, PHONE, { wait: false });
+  await page.waitForSelector("#draw-fallback:not([hidden])");
+  evidence.noHardwareWebGL = { text: await page.locator("#draw-fallback").innerText(), listRows: await page.locator("#regular-rows .row").count(), canvases: await page.locator("canvas").count() };
+  await still(page, "12-no-drawing-390", "A browser that renders in software (started without the GPU): the text block and the lists");
+  await still(page, "12-no-drawing-390-page", "The same, the whole page", "page");
+  await page.context().close();
+  await plain.close();
+
+  // The two stills for sharing, at scale 2.
+  const sharp = await chromium.launch({ args: GPU_ARGS });
+  for (const size of [PHONE, DESK]) {
+    page = await open(sharp, size, { context: { deviceScaleFactor: 2 } });
+    await settled(page);
+    await page.screenshot({ path: path.join(OUT, `share-${size.width}.png`) });
+    evidence.stills.push({ file: `share-${size.width}.png`, viewport: size.width + "x" + size.height + " at scale 2", shows: "First screen", taken: new Date().toISOString() });
+    await page.context().close();
+  }
+  await sharp.close();
+
+  evidence.pages.forEach((record) => { record.hosts = [...record.hosts]; });
+  // three.js itself logs one line when the context is dropped; that page is the one this script forced.
+  evidence.consoleMessages = evidence.pages.reduce((sum, record) => sum + record.console.filter((line) => !/Context Lost/.test(line)).length, 0);
+  evidence.hostsAsked = [...new Set(evidence.pages.flatMap((record) => record.hosts))];
+  fs.writeFileSync(path.join(OUT, "evidence.json"), JSON.stringify(evidence, null, 2) + "\n");
+  console.log(`${evidence.stills.length} stills and evidence.json in ${OUT}`);
+  for (const w of [390, 1280]) {
+    const r = evidence[w].reset;
+    console.log(`${w} px, starting view: ${r.castMembers} cast members (${r.castMembersLabelled} named), ${r.movies} movies (${r.movieTitlesLabelled} titled), ${r.lines} lines`);
+  }
+  console.log(`console messages across all pages: ${evidence.consoleMessages}; hosts asked: ${evidence.hostsAsked.join(", ")}`);
+})().catch((error) => { console.error(error); process.exit(1); });
