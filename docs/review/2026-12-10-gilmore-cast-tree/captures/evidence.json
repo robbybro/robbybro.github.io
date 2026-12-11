@@ -1,0 +1,1605 @@
+{
+  "390": {
+    "reset": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 26,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "resetLabelRules": {
+      "labels": 27,
+      "farthestFromOwnBodyPx": 2.2,
+      "lyingOverACube": 0,
+      "titlesOverAnotherMovie": 0,
+      "largestMovieLabelOverAnotherMovie": 0,
+      "overlappingAnotherLabel": 0,
+      "bodiesHidden": 0
+    },
+    "startingZoom": 0.45,
+    "sameBodiesAfterReload": true,
+    "samePixelsAfterReload": true,
+    "sameLabelsAfterReload": true,
+    "camera": "OrthographicCamera",
+    "stageBox": {
+      "top": 370.34375,
+      "height": 474.890625,
+      "width": 358
+    },
+    "firstScreen": {
+      "h1": [
+        9,
+        67
+      ],
+      "#bar": [
+        130,
+        178
+      ],
+      "#eps": [
+        208,
+        256
+      ],
+      "#draw-status": [
+        262,
+        302
+      ],
+      ".summary": [
+        304,
+        362
+      ],
+      "#stage": [
+        370,
+        845
+      ],
+      "#details": [
+        853,
+        901
+      ],
+      "#drag-switch": [
+        909,
+        957
+      ],
+      "#titles-switch": [
+        965,
+        1013
+      ],
+      "#zoom-in": [
+        1021,
+        1069
+      ],
+      "#turn-left": [
+        1077,
+        1132
+      ]
+    },
+    "listCounts": {
+      "Melissa McCarthy": "14 hits",
+      "Sean Gunn": "9 hits",
+      "Lauren Graham": "3 hits",
+      "Alexis Bledel": "1 hit"
+    },
+    "sidewaysScroll": false,
+    "ariaHidden": [
+      "true",
+      "true"
+    ],
+    "bodiesInsideMargin": true,
+    "labels": {
+      "count": 27,
+      "overlaps": 0,
+      "sizes": [
+        "14px"
+      ],
+      "text": [
+        "Avengers: Endgame, $2.9 billion",
+        "Sookie St. James",
+        "Kirk Gleason",
+        "Hanlin Charleston",
+        "Gypsy",
+        "Mitchum Huntzberger",
+        "Jess Mariano",
+        "Lorelai Gilmore",
+        "Richard Gilmore",
+        "Mrs. Kim",
+        "Doyle",
+        "Luke Danes",
+        "Morey Dell",
+        "Lulu Kuschner",
+        "Tom",
+        "Glenn Babble",
+        "Tristan Dugray",
+        "Rory Gilmore",
+        "Lane Kim",
+        "Emily Gilmore",
+        "Dean Forester",
+        "Taylor Doose",
+        "Zack van Gerbig",
+        "Jason Stiles",
+        "April Nardini",
+        "T.J.",
+        "Max Medina"
+      ]
+    },
+    "sizeKey": {
+      "key": [
+        {
+          "label": "$100 million",
+          "diameterPx": 3.96875
+        },
+        {
+          "label": "$500 million",
+          "diameterPx": 8.890625
+        },
+        {
+          "label": "$2 billion",
+          "diameterPx": 17.796875
+        }
+      ],
+      "largestDrawn": {
+        "title": "Avengers: Endgame",
+        "revenue": 2942661253,
+        "diameterPx": 21.6
+      },
+      "smallestDrawn": {
+        "title": "Tammy",
+        "revenue": 100375432,
+        "diameterPx": 3.98
+      },
+      "drawnNearest": {
+        "$100 million": {
+          "title": "Tammy",
+          "revenue": 100375432,
+          "diameterPx": 3.98
+        },
+        "$500 million": {
+          "title": "Hotel Transylvania 2",
+          "revenue": 473200000,
+          "diameterPx": 8.66
+        },
+        "$2 billion": {
+          "title": "Avengers: Infinity War",
+          "revenue": 2052415039,
+          "diameterPx": 18.04
+        }
+      },
+      "areaPerDollarSpread": 0.007782275952630978
+    },
+    "movieTitlesOn": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 6,
+      "movieTitlesLabelled": 17,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "pressed": "true",
+      "rules": {
+        "labels": 23,
+        "farthestFromOwnBodyPx": 2.2,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 0,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      },
+      "titles": [
+        "Avengers: Endgame",
+        "Alice in Wonderland",
+        "Pearl Harbor",
+        "Deep Impact",
+        "Batman Returns",
+        "Lincoln",
+        "Bean",
+        "Grown Ups 2",
+        "Dirty Dancing",
+        "The Aviator",
+        "Evan Almighty",
+        "The Suicide Squad",
+        "The Princess Diaries",
+        "Maid in Manhattan",
+        "Seabiscuit",
+        "Hotel for Dogs",
+        "She's All That"
+      ]
+    },
+    "movieTitlesOff": {
+      "titles": [
+        "Avengers: Endgame"
+      ]
+    },
+    "framesInFiveIdleSeconds": 0,
+    "turn90": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 19,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": -90,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "turn180": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 19,
+      "movieTitlesLabelled": 2,
+      "lines": 80,
+      "turn": -180,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "tiltTop": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 12,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 80,
+      "zoom": 1
+    },
+    "tiltBottom": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 13,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": 0,
+      "tilt": -80,
+      "zoom": 1
+    },
+    "zoomOut": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 12,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 0.5
+    },
+    "limits": {
+      "zoom-in": "false",
+      "zoom-out": "true",
+      "tilt-up": "false",
+      "tilt-down": "false"
+    },
+    "sookieSelected": {
+      "herMovies": 14,
+      "titled": 0,
+      "rules": {
+        "labels": 27,
+        "farthestFromOwnBodyPx": 2.2,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 0,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      },
+      "screen": {
+        "#stage": [
+          8,
+          483
+        ],
+        "#details-body": [
+          491,
+          1183
+        ],
+        "#go-to": [
+          1191,
+          1239
+        ],
+        "#drag-switch": [
+          1303,
+          1351
+        ]
+      },
+      "firstLine": "Sookie St. James"
+    },
+    "sookieZoomedIn": {
+      "zoom": 3.375,
+      "herMoviesOnStage": 14,
+      "titled": 4,
+      "rules": {
+        "labels": 11,
+        "farthestFromOwnBodyPx": 2.2,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 1,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      }
+    },
+    "zoomIn": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 4,
+      "movieTitlesLabelled": 9,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 3.375
+    },
+    "bar25": {
+      "castMembers": 35,
+      "movies": 154,
+      "castMembersLabelled": 21,
+      "movieTitlesLabelled": 3,
+      "lines": 162,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "bar1000": {
+      "castMembers": 3,
+      "movies": 4,
+      "castMembersLabelled": 3,
+      "movieTitlesLabelled": 4,
+      "lines": 4,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "eps1": {
+      "castMembers": 40,
+      "movies": 235,
+      "castMembersLabelled": 21,
+      "movieTitlesLabelled": 4,
+      "lines": 289,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "fit": 0.45,
+      "summary": "40 cast members and 235 movies. 46 movies have two or more cast members. Showing 40 of the 364 cast members who have a hit, the 40 with the most hits. 330 more cast members have no hit at $100 million. The lists do not show guests with no hits."
+    },
+    "eps1More": {
+      "castMembers": 80,
+      "movies": 339,
+      "castMembersLabelled": 17,
+      "movieTitlesLabelled": 3,
+      "lines": 448,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1.27,
+      "earlierBodiesMoved": 0,
+      "summary": "80 cast members and 339 movies. 85 movies have two or more cast members. Showing 80 of the 364 cast members who have a hit, the 80 with the most hits. 330 more cast members have no hit at $100 million. The lists do not show guests with no hits."
+    },
+    "searchHamm": {
+      "castMembers": 1,
+      "movies": 13,
+      "castMembersLabelled": 1,
+      "movieTitlesLabelled": 12,
+      "lines": 13,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "details": "Jon Hamm"
+    },
+    "searchGuardians": {
+      "castMembers": 5,
+      "movies": 3,
+      "castMembersLabelled": 5,
+      "movieTitlesLabelled": 3,
+      "lines": 9,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    }
+  },
+  "1280": {
+    "reset": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 26,
+      "movieTitlesLabelled": 45,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "resetLabelRules": {
+      "labels": 71,
+      "farthestFromOwnBodyPx": 2.3,
+      "lyingOverACube": 0,
+      "titlesOverAnotherMovie": 0,
+      "largestMovieLabelOverAnotherMovie": 0,
+      "overlappingAnotherLabel": 0,
+      "bodiesHidden": 0
+    },
+    "startingZoom": 1,
+    "sameBodiesAfterReload": true,
+    "samePixelsAfterReload": true,
+    "sameLabelsAfterReload": true,
+    "camera": "OrthographicCamera",
+    "stageBox": {
+      "top": 256.5625,
+      "height": 640,
+      "width": 880
+    },
+    "firstScreen": {
+      "h1": [
+        32,
+        70
+      ],
+      "#bar": [
+        134,
+        182
+      ],
+      "#eps": [
+        134,
+        182
+      ],
+      "#draw-status": [
+        188,
+        207
+      ],
+      ".summary": [
+        209,
+        249
+      ],
+      "#stage": [
+        257,
+        897
+      ],
+      "#details": [
+        905,
+        953
+      ],
+      "#drag-switch": [
+        961,
+        1009
+      ],
+      "#titles-switch": [
+        961,
+        1009
+      ],
+      "#zoom-in": [
+        1017,
+        1065
+      ],
+      "#turn-left": [
+        1073,
+        1121
+      ]
+    },
+    "listCounts": {
+      "Melissa McCarthy": "14 hits",
+      "Sean Gunn": "9 hits",
+      "Lauren Graham": "3 hits",
+      "Alexis Bledel": "1 hit"
+    },
+    "sidewaysScroll": false,
+    "ariaHidden": [
+      "true",
+      "true"
+    ],
+    "bodiesInsideMargin": true,
+    "labels": {
+      "count": 71,
+      "overlaps": 0,
+      "sizes": [
+        "14px"
+      ],
+      "text": [
+        "Avengers: Endgame, $2.9 billion",
+        "Sookie St. James",
+        "Kirk Gleason",
+        "Hanlin Charleston",
+        "Gypsy",
+        "Mitchum Huntzberger",
+        "Jess Mariano",
+        "Lorelai Gilmore",
+        "Richard Gilmore",
+        "Mrs. Kim",
+        "Doyle",
+        "Luke Danes",
+        "Morey Dell",
+        "Lulu Kuschner",
+        "Tom",
+        "Glenn Babble",
+        "Tristan Dugray",
+        "Rory Gilmore",
+        "Lane Kim",
+        "Emily Gilmore",
+        "Dean Forester",
+        "Taylor Doose",
+        "Zack van Gerbig",
+        "Jason Stiles",
+        "April Nardini",
+        "T.J.",
+        "Max Medina",
+        "Avengers: Infinity War",
+        "Alice in Wonderland",
+        "Finding Nemo",
+        "Thor: Love and Thunder",
+        "The Amazing Spider-Man",
+        "Superman",
+        "The Little Mermaid",
+        "Hotel Transylvania 2",
+        "Pearl Harbor",
+        "Jason Bourne",
+        "The Wolf of Wall Street",
+        "Deep Impact",
+        "Bridesmaids",
+        "Lincoln",
+        "Bean",
+        "Grown Ups 2",
+        "Cloudy with a Chance of Meatballs",
+        "Spy",
+        "The Heat",
+        "Central Intelligence",
+        "Dirty Dancing",
+        "Creed II",
+        "The Aviator",
+        "RED",
+        "Cheaper by the Dozen",
+        "Wayne's World",
+        "Dangerous Minds",
+        "Flubber",
+        "The Butler",
+        "Identity Thief",
+        "Bridge of Spies",
+        "Freaky Friday",
+        "Sin City",
+        "Maid in Manhattan",
+        "Another 48 Hrs.",
+        "Freakier Friday",
+        "Seabiscuit",
+        "Road Trip",
+        "Hotel for Dogs",
+        "The Siege",
+        "The Kid",
+        "Rising Sun",
+        "She's All That",
+        "U.S. Marshals"
+      ]
+    },
+    "sizeKey": {
+      "key": [
+        {
+          "label": "$100 million",
+          "diameterPx": 11.796875
+        },
+        {
+          "label": "$500 million",
+          "diameterPx": 26.375
+        },
+        {
+          "label": "$2 billion",
+          "diameterPx": 52.75
+        }
+      ],
+      "largestDrawn": {
+        "title": "Avengers: Endgame",
+        "revenue": 2942661253,
+        "diameterPx": 64
+      },
+      "smallestDrawn": {
+        "title": "Tammy",
+        "revenue": 100375432,
+        "diameterPx": 11.82
+      },
+      "drawnNearest": {
+        "$100 million": {
+          "title": "Tammy",
+          "revenue": 100375432,
+          "diameterPx": 11.82
+        },
+        "$500 million": {
+          "title": "Hotel Transylvania 2",
+          "revenue": 473200000,
+          "diameterPx": 25.66
+        },
+        "$2 billion": {
+          "title": "Avengers: Infinity War",
+          "revenue": 2052415039,
+          "diameterPx": 53.44
+        }
+      },
+      "areaPerDollarSpread": 0.0025556880462952974
+    },
+    "movieTitlesOn": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 23,
+      "movieTitlesLabelled": 52,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "pressed": "true",
+      "rules": {
+        "labels": 75,
+        "farthestFromOwnBodyPx": 2.3,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 0,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      },
+      "titles": [
+        "Avengers: Endgame",
+        "Avengers: Infinity War",
+        "Transformers: Dark of the Moon",
+        "Alice in Wonderland",
+        "Finding Nemo",
+        "Guardians of the Galaxy",
+        "The Amazing Spider-Man",
+        "Superman",
+        "The Little Mermaid",
+        "Hotel Transylvania 2",
+        "Pearl Harbor",
+        "Jason Bourne",
+        "The Wolf of Wall Street",
+        "Deep Impact",
+        "Bridesmaids",
+        "Lincoln",
+        "True Grit",
+        "Bean",
+        "Grown Ups 2",
+        "Cloudy with a Chance of Meatballs",
+        "Spy",
+        "The Heat",
+        "Central Intelligence",
+        "Bad Teacher",
+        "Dirty Dancing",
+        "Creed II",
+        "The Aviator",
+        "RED",
+        "Cheaper by the Dozen",
+        "Wayne's World",
+        "Dangerous Minds",
+        "Flubber",
+        "The Butler",
+        "Evan Almighty",
+        "Identity Thief",
+        "The Suicide Squad",
+        "Bridge of Spies",
+        "Payback",
+        "Freaky Friday",
+        "Sin City",
+        "Maid in Manhattan",
+        "Another 48 Hrs.",
+        "Freakier Friday",
+        "Seabiscuit",
+        "Road Trip",
+        "Saw V",
+        "The Siege",
+        "Star Trek: Insurrection",
+        "Rising Sun",
+        "She's All That",
+        "U.S. Marshals",
+        "Tammy"
+      ]
+    },
+    "movieTitlesOff": {
+      "titles": [
+        "Avengers: Endgame",
+        "Avengers: Infinity War",
+        "Alice in Wonderland",
+        "Finding Nemo",
+        "Thor: Love and Thunder",
+        "The Amazing Spider-Man",
+        "Superman",
+        "The Little Mermaid",
+        "Hotel Transylvania 2",
+        "Pearl Harbor",
+        "Jason Bourne",
+        "The Wolf of Wall Street",
+        "Deep Impact",
+        "Bridesmaids",
+        "Lincoln",
+        "Bean",
+        "Grown Ups 2",
+        "Cloudy with a Chance of Meatballs",
+        "Spy",
+        "The Heat",
+        "Central Intelligence",
+        "Dirty Dancing",
+        "Creed II",
+        "The Aviator",
+        "RED",
+        "Cheaper by the Dozen",
+        "Wayne's World",
+        "Dangerous Minds",
+        "Flubber",
+        "The Butler",
+        "Identity Thief",
+        "Bridge of Spies",
+        "Freaky Friday",
+        "Sin City",
+        "Maid in Manhattan",
+        "Another 48 Hrs.",
+        "Freakier Friday",
+        "Seabiscuit",
+        "Road Trip",
+        "Hotel for Dogs",
+        "The Siege",
+        "The Kid",
+        "Rising Sun",
+        "She's All That",
+        "U.S. Marshals"
+      ]
+    },
+    "framesInFiveIdleSeconds": 0,
+    "turn90": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 25,
+      "movieTitlesLabelled": 18,
+      "lines": 80,
+      "turn": -90,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "turn180": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 26,
+      "movieTitlesLabelled": 38,
+      "lines": 80,
+      "turn": -180,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "tiltTop": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 25,
+      "movieTitlesLabelled": 20,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 80,
+      "zoom": 1
+    },
+    "tiltBottom": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 26,
+      "movieTitlesLabelled": 23,
+      "lines": 80,
+      "turn": 0,
+      "tilt": -80,
+      "zoom": 1
+    },
+    "zoomOut": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 25,
+      "movieTitlesLabelled": 6,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 0.5
+    },
+    "limits": {
+      "zoom-in": "false",
+      "zoom-out": "true",
+      "tilt-up": "false",
+      "tilt-down": "false"
+    },
+    "sookieSelected": {
+      "herMovies": 14,
+      "titled": 11,
+      "rules": {
+        "labels": 71,
+        "farthestFromOwnBodyPx": 2.3,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 0,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      }
+    },
+    "sookieZoomedIn": {
+      "zoom": 3.375,
+      "herMoviesOnStage": 11,
+      "titled": 11,
+      "rules": {
+        "labels": 15,
+        "farthestFromOwnBodyPx": 2.3,
+        "lyingOverACube": 0,
+        "titlesOverAnotherMovie": 0,
+        "largestMovieLabelOverAnotherMovie": 0,
+        "overlappingAnotherLabel": 0,
+        "bodiesHidden": 0
+      }
+    },
+    "zoomIn": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 1,
+      "movieTitlesLabelled": 7,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 3.375
+    },
+    "bar25": {
+      "castMembers": 35,
+      "movies": 154,
+      "castMembersLabelled": 35,
+      "movieTitlesLabelled": 39,
+      "lines": 162,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "bar1000": {
+      "castMembers": 3,
+      "movies": 4,
+      "castMembersLabelled": 3,
+      "movieTitlesLabelled": 4,
+      "lines": 4,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    },
+    "eps1": {
+      "castMembers": 40,
+      "movies": 235,
+      "castMembersLabelled": 40,
+      "movieTitlesLabelled": 43,
+      "lines": 289,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "fit": 0.8,
+      "summary": "40 cast members and 235 movies. 46 movies have two or more cast members. Showing 40 of the 364 cast members who have a hit, the 40 with the most hits. 330 more cast members have no hit at $100 million. The lists do not show guests with no hits."
+    },
+    "eps1More": {
+      "castMembers": 80,
+      "movies": 339,
+      "castMembersLabelled": 58,
+      "movieTitlesLabelled": 29,
+      "lines": 448,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1.343,
+      "earlierBodiesMoved": 0,
+      "summary": "80 cast members and 339 movies. 85 movies have two or more cast members. Showing 80 of the 364 cast members who have a hit, the 80 with the most hits. 330 more cast members have no hit at $100 million. The lists do not show guests with no hits."
+    },
+    "searchHamm": {
+      "castMembers": 1,
+      "movies": 13,
+      "castMembersLabelled": 1,
+      "movieTitlesLabelled": 13,
+      "lines": 13,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1,
+      "details": "Jon Hamm"
+    },
+    "searchGuardians": {
+      "castMembers": 5,
+      "movies": 3,
+      "castMembersLabelled": 5,
+      "movieTitlesLabelled": 3,
+      "lines": 9,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    }
+  },
+  "url": "https://robbybro.com/artifacts/gilmore-cast/",
+  "taken": "2026-12-11T03:47:44.180Z",
+  "stills": [
+    {
+      "file": "01-reset-390-a.png",
+      "viewport": "390x844",
+      "shows": "Starting view (turn 0, tilt 20 degrees, zoom 1), stage only",
+      "taken": "2026-12-11T03:47:46.718Z"
+    },
+    {
+      "file": "01-reset-390-b.png",
+      "viewport": "390x844",
+      "shows": "The same after a reload",
+      "taken": "2026-12-11T03:47:47.400Z"
+    },
+    {
+      "file": "11-size-key-390.png",
+      "viewport": "390x844",
+      "shows": "Starting view with the controls and the key under it",
+      "taken": "2026-12-11T03:47:48.120Z"
+    },
+    {
+      "file": "16-movie-titles-on-390.png",
+      "viewport": "390x844",
+      "shows": "Starting view with Show movie titles on: titles are placed before names",
+      "taken": "2026-12-11T03:47:48.705Z"
+    },
+    {
+      "file": "02-turn-90-390.png",
+      "viewport": "390x844",
+      "shows": "Six presses of Turn right",
+      "taken": "2026-12-11T03:47:54.651Z"
+    },
+    {
+      "file": "02-turn-180-390.png",
+      "viewport": "390x844",
+      "shows": "Twelve presses of Turn right",
+      "taken": "2026-12-11T03:47:55.279Z"
+    },
+    {
+      "file": "03-tilt-top-390.png",
+      "viewport": "390x844",
+      "shows": "Tilt up to the limit (80 degrees): from above",
+      "taken": "2026-12-11T03:47:56.033Z"
+    },
+    {
+      "file": "03-tilt-bottom-390.png",
+      "viewport": "390x844",
+      "shows": "Tilt down to the limit (80 degrees below level)",
+      "taken": "2026-12-11T03:47:56.554Z"
+    },
+    {
+      "file": "05-zoom-out-390.png",
+      "viewport": "390x844",
+      "shows": "Zoom out to the limit (half the starting view)",
+      "taken": "2026-12-11T03:47:57.396Z"
+    },
+    {
+      "file": "07-sookie-selected-390.png",
+      "viewport": "390x844",
+      "shows": "Sookie St. James selected at the starting view: her movies are titled first",
+      "taken": "2026-12-11T03:47:58.093Z"
+    },
+    {
+      "file": "07-sookie-selected-390-screen.png",
+      "viewport": "390x844",
+      "shows": "The same on the phone's screen: the stage, and her details directly under it",
+      "taken": "2026-12-11T03:47:58.412Z"
+    },
+    {
+      "file": "04-zoom-in-sookie-390.png",
+      "viewport": "390x844",
+      "shows": "Sookie St. James brought to the middle with the picker, nothing selected, three presses of Zoom in (3.4 times)",
+      "taken": "2026-12-11T03:47:59.062Z"
+    },
+    {
+      "file": "04-zoom-in-kirk-390.png",
+      "viewport": "390x844",
+      "shows": "Kirk Gleason brought to the middle with the picker, then three presses of Zoom in (3.4 times)",
+      "taken": "2026-12-11T03:47:59.938Z"
+    },
+    {
+      "file": "07-kirk-selected-390.png",
+      "viewport": "390x844",
+      "shows": "Kirk Gleason selected: ring, his movies ringed, the rest dimmed, details below",
+      "taken": "2026-12-11T03:48:00.471Z"
+    },
+    {
+      "file": "07-thor-selected-390.png",
+      "viewport": "390x844",
+      "shows": "Thor: Love and Thunder selected: its two cast members ringed",
+      "taken": "2026-12-11T03:48:01.477Z"
+    },
+    {
+      "file": "07-rory-selected-390.png",
+      "viewport": "390x844",
+      "shows": "Rory Gilmore selected at $100 million: the hollow movie beside her, the under lines in the details",
+      "taken": "2026-12-11T03:48:01.999Z"
+    },
+    {
+      "file": "08-bar-25-390.png",
+      "viewport": "390x844",
+      "shows": "$25 million: the smallest circles, with rings on the ones under 4 px",
+      "taken": "2026-12-11T03:48:03.418Z"
+    },
+    {
+      "file": "08-bar-1000-390.png",
+      "viewport": "390x844",
+      "shows": "$1 billion",
+      "taken": "2026-12-11T03:48:03.808Z"
+    },
+    {
+      "file": "08-none-shared-390.png",
+      "viewport": "390x844",
+      "shows": "$1 billion with the shared-only switch on: the sentence and the two buttons",
+      "taken": "2026-12-11T03:48:04.392Z"
+    },
+    {
+      "file": "09-eps-1-390.png",
+      "viewport": "390x844",
+      "shows": "1 episode or more: 40 cast members, the summary line above",
+      "taken": "2026-12-11T03:48:05.178Z"
+    },
+    {
+      "file": "09-eps-1-more-390.png",
+      "viewport": "390x844",
+      "shows": "After Show 40 more cast members: the view is unchanged, the new group is outside",
+      "taken": "2026-12-11T03:48:05.729Z"
+    },
+    {
+      "file": "10-search-hamm-390.png",
+      "viewport": "390x844",
+      "shows": "Search for hamm at 1 episode or more",
+      "taken": "2026-12-11T03:48:06.441Z"
+    },
+    {
+      "file": "10-search-guardians-390.png",
+      "viewport": "390x844",
+      "shows": "Search for guardians",
+      "taken": "2026-12-11T03:48:07.066Z"
+    },
+    {
+      "file": "01-reset-1280-a.png",
+      "viewport": "1280x900",
+      "shows": "Starting view (turn 0, tilt 20 degrees, zoom 1), stage only",
+      "taken": "2026-12-11T03:48:08.094Z"
+    },
+    {
+      "file": "01-reset-1280-b.png",
+      "viewport": "1280x900",
+      "shows": "The same after a reload",
+      "taken": "2026-12-11T03:48:08.660Z"
+    },
+    {
+      "file": "11-size-key-1280.png",
+      "viewport": "1280x900",
+      "shows": "Starting view with the controls and the key under it",
+      "taken": "2026-12-11T03:48:09.466Z"
+    },
+    {
+      "file": "16-movie-titles-on-1280.png",
+      "viewport": "1280x900",
+      "shows": "Starting view with Show movie titles on: titles are placed before names",
+      "taken": "2026-12-11T03:48:09.912Z"
+    },
+    {
+      "file": "02-turn-90-1280.png",
+      "viewport": "1280x900",
+      "shows": "Six presses of Turn right",
+      "taken": "2026-12-11T03:48:15.547Z"
+    },
+    {
+      "file": "02-turn-180-1280.png",
+      "viewport": "1280x900",
+      "shows": "Twelve presses of Turn right",
+      "taken": "2026-12-11T03:48:15.980Z"
+    },
+    {
+      "file": "03-tilt-top-1280.png",
+      "viewport": "1280x900",
+      "shows": "Tilt up to the limit (80 degrees): from above",
+      "taken": "2026-12-11T03:48:16.568Z"
+    },
+    {
+      "file": "03-tilt-bottom-1280.png",
+      "viewport": "1280x900",
+      "shows": "Tilt down to the limit (80 degrees below level)",
+      "taken": "2026-12-11T03:48:17.047Z"
+    },
+    {
+      "file": "05-zoom-out-1280.png",
+      "viewport": "1280x900",
+      "shows": "Zoom out to the limit (half the starting view)",
+      "taken": "2026-12-11T03:48:17.616Z"
+    },
+    {
+      "file": "07-sookie-selected-1280.png",
+      "viewport": "1280x900",
+      "shows": "Sookie St. James selected at the starting view: her movies are titled first",
+      "taken": "2026-12-11T03:48:18.334Z"
+    },
+    {
+      "file": "04-zoom-in-sookie-1280.png",
+      "viewport": "1280x900",
+      "shows": "Sookie St. James brought to the middle with the picker, nothing selected, three presses of Zoom in (3.4 times)",
+      "taken": "2026-12-11T03:48:19.090Z"
+    },
+    {
+      "file": "04-zoom-in-kirk-1280.png",
+      "viewport": "1280x900",
+      "shows": "Kirk Gleason brought to the middle with the picker, then three presses of Zoom in (3.4 times)",
+      "taken": "2026-12-11T03:48:19.767Z"
+    },
+    {
+      "file": "07-kirk-selected-1280.png",
+      "viewport": "1280x900",
+      "shows": "Kirk Gleason selected: ring, his movies ringed, the rest dimmed, details below",
+      "taken": "2026-12-11T03:48:20.294Z"
+    },
+    {
+      "file": "07-thor-selected-1280.png",
+      "viewport": "1280x900",
+      "shows": "Thor: Love and Thunder selected: its two cast members ringed",
+      "taken": "2026-12-11T03:48:20.622Z"
+    },
+    {
+      "file": "07-rory-selected-1280.png",
+      "viewport": "1280x900",
+      "shows": "Rory Gilmore selected at $100 million: the hollow movie beside her, the under lines in the details",
+      "taken": "2026-12-11T03:48:20.983Z"
+    },
+    {
+      "file": "08-bar-25-1280.png",
+      "viewport": "1280x900",
+      "shows": "$25 million: the smallest circles, with rings on the ones under 4 px",
+      "taken": "2026-12-11T03:48:22.880Z"
+    },
+    {
+      "file": "08-bar-1000-1280.png",
+      "viewport": "1280x900",
+      "shows": "$1 billion",
+      "taken": "2026-12-11T03:48:23.368Z"
+    },
+    {
+      "file": "08-none-shared-1280.png",
+      "viewport": "1280x900",
+      "shows": "$1 billion with the shared-only switch on: the sentence and the two buttons",
+      "taken": "2026-12-11T03:48:24.024Z"
+    },
+    {
+      "file": "09-eps-1-1280.png",
+      "viewport": "1280x900",
+      "shows": "1 episode or more: 40 cast members, the summary line above",
+      "taken": "2026-12-11T03:48:24.662Z"
+    },
+    {
+      "file": "09-eps-1-more-1280.png",
+      "viewport": "1280x900",
+      "shows": "After Show 40 more cast members: the view is unchanged, the new group is outside",
+      "taken": "2026-12-11T03:48:24.963Z"
+    },
+    {
+      "file": "10-search-hamm-1280.png",
+      "viewport": "1280x900",
+      "shows": "Search for hamm at 1 episode or more",
+      "taken": "2026-12-11T03:48:25.413Z"
+    },
+    {
+      "file": "10-search-guardians-1280.png",
+      "viewport": "1280x900",
+      "shows": "Search for guardians",
+      "taken": "2026-12-11T03:48:25.620Z"
+    },
+    {
+      "file": "06-first-screen-390-switch-off.png",
+      "viewport": "390x844",
+      "shows": "First screen at 390 x 844, the drag switch off",
+      "taken": "2026-12-11T03:48:26.193Z"
+    },
+    {
+      "file": "06-first-screen-390-switch-on.png",
+      "viewport": "390x844",
+      "shows": "First screen at 390 x 844, the drag switch on (outline, hint line)",
+      "taken": "2026-12-11T03:48:27.439Z"
+    },
+    {
+      "file": "06-whole-page-390.png",
+      "viewport": "390x844",
+      "shows": "The whole page at 390 px, the drag switch off",
+      "taken": "2026-12-11T03:48:30.553Z"
+    },
+    {
+      "file": "13-first-screen-390x667.png",
+      "viewport": "390x667",
+      "shows": "First screen at 390 x 667",
+      "taken": "2026-12-11T03:48:31.050Z"
+    },
+    {
+      "file": "13-390-text-200.png",
+      "viewport": "390x844",
+      "shows": "390 px with text at 200%",
+      "taken": "2026-12-11T03:48:32.029Z"
+    },
+    {
+      "file": "13-390-dark.png",
+      "viewport": "390x844",
+      "shows": "390 px, dark",
+      "taken": "2026-12-11T03:48:32.699Z"
+    },
+    {
+      "file": "13-390-greyscale.png",
+      "viewport": "390x844",
+      "shows": "390 px with color removed: cubes and spheres still tell the two kinds apart",
+      "taken": "2026-12-11T03:48:33.581Z"
+    },
+    {
+      "file": "13-390-reduced-motion-turn.png",
+      "viewport": "390x844",
+      "shows": "Reduced motion: one press of Turn right, drawn in one frame",
+      "taken": "2026-12-11T03:48:34.520Z"
+    },
+    {
+      "file": "14-1280-light-first-screen.png",
+      "viewport": "1280x900",
+      "shows": "First screen at 1280 x 900, light",
+      "taken": "2026-12-11T03:48:34.998Z"
+    },
+    {
+      "file": "14-1280-focus-stage.png",
+      "viewport": "1280x900",
+      "shows": "Keyboard focus on the stage",
+      "taken": "2026-12-11T03:48:35.035Z"
+    },
+    {
+      "file": "14-1280-focus-button.png",
+      "viewport": "1280x900",
+      "shows": "Keyboard focus on a button",
+      "taken": "2026-12-11T03:48:35.341Z"
+    },
+    {
+      "file": "14-1280-dark.png",
+      "viewport": "1280x900",
+      "shows": "First screen at 1280 x 900, dark",
+      "taken": "2026-12-11T03:48:35.825Z"
+    },
+    {
+      "file": "12-context-lost-390.png",
+      "viewport": "390x844",
+      "shows": "The browser dropped the drawing (forced by this script): the line and Try again",
+      "taken": "2026-12-11T03:48:36.322Z"
+    },
+    {
+      "file": "12-scripts-off-390.png",
+      "viewport": "390x844",
+      "shows": "Scripts off",
+      "taken": "2026-12-11T03:48:36.870Z"
+    },
+    {
+      "file": "12-no-drawing-390.png",
+      "viewport": "390x844",
+      "shows": "A browser that renders in software (started without the GPU): the text block and the lists",
+      "taken": "2026-12-11T03:48:37.263Z"
+    },
+    {
+      "file": "12-no-drawing-390-page.png",
+      "viewport": "390x844",
+      "shows": "The same, the whole page",
+      "taken": "2026-12-11T03:48:37.513Z"
+    },
+    {
+      "file": "share-390.png",
+      "viewport": "390x844 at scale 2",
+      "shows": "First screen",
+      "taken": "2026-12-11T03:48:46.115Z"
+    },
+    {
+      "file": "share-1280.png",
+      "viewport": "1280x900 at scale 2",
+      "shows": "First screen",
+      "taken": "2026-12-11T03:48:46.920Z"
+    }
+  ],
+  "pages": [
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "?bar=25",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "?eps=1",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "?bar=25",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "?eps=1",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x667",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [
+        "log: THREE.WebGLRenderer: Context Lost."
+      ],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "?bar=25&eps=1",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "390x844",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    },
+    {
+      "size": "1280x900",
+      "query": "",
+      "console": [],
+      "hosts": [
+        "robbybro.com"
+      ]
+    }
+  ],
+  "browser": "Chromium 149.0.7827.55",
+  "hardwareWebGL": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+  "phone": {
+    "pointerCoarse": true,
+    "switchOff": {
+      "touchAction": "auto",
+      "hint": "Dragging scrolls the page. Use Zoom in and Zoom out to zoom the drawing. Select a cast member or movie for details.",
+      "label": "Drag to turn the view",
+      "fingerDragOnStage": {
+        "scrollY": 185,
+        "turn": 0,
+        "tilt": 20
+      }
+    },
+    "switchOn": {
+      "touchAction": "none",
+      "hint": "Drag to turn the view. Pinch to zoom. Select a cast member or movie for details.",
+      "pressed": "true",
+      "outline": "3px solid",
+      "fingerDragOnStage": {
+        "scrollY": 0,
+        "turn": -42.7,
+        "tilt": -80
+      },
+      "fingerDragFromButtons": {
+        "startedAtScrollY": 160,
+        "scrollY": 396,
+        "turn": -42.7,
+        "tilt": -80
+      }
+    }
+  },
+  "short": {
+    "stageVisiblePx": 290,
+    "stageHeight": 389.9375
+  },
+  "text200": {
+    "sidewaysScroll": false,
+    "labelSizes": [
+      "14px"
+    ]
+  },
+  "reducedMotion": {
+    "framesForOneButtonStep": 1,
+    "turn": -15
+  },
+  "desk": {
+    "pointerCoarse": false,
+    "hint": "Drag to turn the view. Hold Control or Command and scroll to zoom. Select a cast member or movie for details.",
+    "switchLabel": "Scroll to zoom",
+    "focusAfterTwoTabs": "stage",
+    "focusAfterFourTabs": "drag-switch"
+  },
+  "contextLost": {
+    "hint": "The drawing stopped. Select Try again to draw it again. If it stops again, reload the page.",
+    "button": "Try again",
+    "controlsDisabled": 9,
+    "afterTryAgain": {
+      "castMembers": 26,
+      "movies": 75,
+      "castMembersLabelled": 26,
+      "movieTitlesLabelled": 1,
+      "lines": 80,
+      "turn": 0,
+      "tilt": 20,
+      "zoom": 1
+    }
+  },
+  "scriptsOff": {
+    "text": "Turn on JavaScript to see the cast lists and the drawing that joins cast members to movies."
+  },
+  "noHardwareWebGL": {
+    "text": "The drawing cannot be shown in this browser. The lists below show the same cast members and movies.\n\nGo to the regular and guest lists",
+    "listRows": 26,
+    "canvases": 0
+  },
+  "showMore": {
+    "cpuSlowedTimes": 4,
+    "query": "?bar=25&eps=1",
+    "viewport": "390x844",
+    "presses": [
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 31,
+        "castMembersAfter": 80,
+        "bodiesAfter": 723
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 28,
+        "castMembersAfter": 120,
+        "bodiesAfter": 905
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 27,
+        "castMembersAfter": 160,
+        "bodiesAfter": 1036
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 37,
+        "castMembersAfter": 200,
+        "bodiesAfter": 1146
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 29,
+        "castMembersAfter": 240,
+        "bodiesAfter": 1239
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 32,
+        "castMembersAfter": 280,
+        "bodiesAfter": 1313
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 36,
+        "castMembersAfter": 320,
+        "bodiesAfter": 1375
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 64,
+        "castMembersAfter": 360,
+        "bodiesAfter": 1432
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 50,
+        "castMembersAfter": 400,
+        "bodiesAfter": 1490
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 44,
+        "castMembersAfter": 440,
+        "bodiesAfter": 1545
+      },
+      {
+        "label": "Show 40 more cast members",
+        "handlerMs": 58,
+        "castMembersAfter": 480,
+        "bodiesAfter": 1602
+      },
+      {
+        "label": "Show 14 more cast members",
+        "handlerMs": 25,
+        "castMembersAfter": 494,
+        "bodiesAfter": 1619
+      }
+    ],
+    "rotationWithEveryGroupShown": {
+      "longestTaskMs": 368,
+      "bodies": 1619
+    }
+  },
+  "consoleMessages": 0,
+  "hostsAsked": [
+    "robbybro.com"
+  ]
+}

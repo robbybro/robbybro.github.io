@@ -428,3 +428,20 @@ Nine deliberate breaks, each on the working tree and then restored, each failing
 |---|---|
 | Content designer | Item 4's key line (G3 above). The largest movie's label is three lines at 390 px |
 | UX researcher | With a selection that has many movies, the details (692 px tall for Sookie St. James at 390 px) stand between the stage and the buttons, so a press on Zoom in can happen with the stage off the screen. G6's cost in titles. The nothing-to-draw message is now in the hint row in the text color, the stage holding only the buttons |
+
+### Live check of the fix pass (added after the commit; not in commit `2664f97`)
+
+| Item | Result |
+|---|---|
+| Commit | `2664f97` on `main`, one commit by explicit path; `origin/main` matched it by 7:47pm Pacific on 2026-12-10 (the `git-push` job; no push by hand) |
+| Live | At 7:47pm `index.html`, `app.js`, `logic.js`, `stage.js` and `style.css` as served have the committed files' sha256; the drawing started, so the browser accepted `stage.js` against its integrity value |
+| Capture run | `tests/capture.js` against the live address into `captures/` (overwritten): 63 stills and `evidence.json`, taken 2026-12-11T03:47Z. 0 console messages; the only host asked was `robbybro.com` |
+| Starting view | 390 px: 26 of 26 cast members named, 1 of 75 movies titled (the largest, with its amount). 1280 px: 26 of 26 named, 45 of 75 titled |
+| "Show movie titles" on, starting view | 390 px: 17 of 75 titled, 6 of 26 named. 1280 px: 52 of 75 titled, 23 of 26 named. The titles are listed in `evidence.json` under `movieTitlesOn` |
+| Sookie St. James selected | 390 px: 0 of her 14 titled; on the screen the stage is 8 to 483 px and her details start at 491 px, first line "Sookie St. James". 1280 px: 11 of 14 titled. Zoomed 3.4 times with nothing selected: 390 px 14 on the stage, 4 titled; 1280 px 11 on the stage, 11 titled |
+| Label rules on the live page | Farthest label from its body 2.3 px; 0 over a cube; 0 titles over another movie; 0 labels overlapping; 0 bodies hidden, at both widths, at the starting view, with the switch on, and with Sookie St. James selected. Zoomed in at 390 px the largest movie's label lies over 1 other movie (the one exception the rule allows) |
+| "Show 40 more" at `?bar=25&eps=1`, 390 px, processor slowed 4 times | Handler time of the twelve presses: 31, 28, 27, 37, 29, 32, 36, 64, 50, 44, 58, 25 ms. A rotation with all thirteen groups shown: longest task 368 ms |
+| Lists at $100 million | Melissa McCarthy 14 hits, Sean Gunn 9 hits, Lauren Graham 3 hits, Alexis Bledel 1 hit |
+| Sideways scroll | None at 390 px, none at 1280 px, none at 390 px with text at 200% |
+| Stopped drawing | The hint row reads "The drawing stopped. Select Try again to draw it again. If it stops again, reload the page."; 9 controls disabled; Try again brings it back |
+| Section stills at 1280 px | 880 px wide (the whole stage); `share-390.png` 780 by 1688 and `share-1280.png` 2560 by 1800 (scale 2) |
