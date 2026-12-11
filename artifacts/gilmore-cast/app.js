@@ -416,16 +416,20 @@
     }
     stageNote("");
 
-    var layout = L.layoutScene(set, stage.size(), model.maxRevenue);
+    // The layout is told how big each name is, so it can turn the drawing to where the most names fit.
+    var layout = L.layoutScene(set, stage.size(), model.maxRevenue, function (id) {
+      return stage.measure(markName(model.byId.get(id)), true);
+    });
     // A movie's label is its title; two drawn movies with one title both add the year.
     var titles = new Map();
     set.movies.concat(set.hollow).forEach(function (item) { titles.set(item.movie.title, (titles.get(item.movie.title) || 0) + 1); });
-    var order = new Map();
-    set.movies.forEach(function (item, at) { order.set(item.movie.id, at); });
+    var order = new Map(), byHits = new Map();
+    set.movies.forEach(function (item, at) { order.set(item.movie.id, at); });       // biggest box office first
+    set.people.forEach(function (item, at) { byHits.set(item.person.id, at); });     // most hits first
     layout.bodies.forEach(function (body) {
       if (body.kind === "p") {
         body.label = markName(model.byId.get(body.id));
-        body.order = 0;
+        body.order = byHits.get(body.id);
       } else {
         var movie = model.movieById.get(body.id);
         body.label = titles.get(movie.title) > 1 ? movie.title + ", " + movie.year : movie.title;

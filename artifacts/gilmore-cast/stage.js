@@ -29,7 +29,6 @@ const LABEL_FONT_STRONG = "700 " + LABEL_FONT;
 const LABEL_LINE = 18;                    // px
 const TAP_SLOP = 8;                       // px a pointer may move and still count as a tap
 const DEGREES = Math.PI / 180;
-const CUBE_TURN = 35 * DEGREES;
 
 /* Creates the drawing inside options.view. Throws when this browser will not give a hardware WebGL
  * context; the caller shows the text block instead and the lists carry on.
@@ -88,8 +87,9 @@ function createStage(options) {
   let current = { bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } };
   let meshes = null;             // {movies, rings, cubes, ribbons} for the current scene
   let marks = { selected: null, near: new Set(), found: new Set() };
-  let flat = [];                 // the bodies on screen at the last frame: {x, y, r, kind, shown}
+  let flat = [];                 // the bodies on screen at the last frame: {x, y, r, rx, ry, kind, depth, shown}
   let labelled = [];             // keys that carried a label at the last frame
+  let labelBoxes = [];           // where those labels are: {at, left, top, w, h}; a tap on a label selects its body
   let boxes = new Map();         // label text + weight -> its measured lines and size
   let size = { width: 0, height: 0 };
   let drag = false;
@@ -126,11 +126,15 @@ function createStage(options) {
     meshes = null;
   }
 
-  /* next = {bodies: [{key, kind, id, x, y, z, r, hollow, small, around, label, order}], lines: [[i, j]], fit, center}.
+  /* next = {bodies: [{key, kind, id, x, y, z, r, hollow, small, home, nameAt, label, order}], lines: [[i, j]], fit, center}.
+   * order: the place a body's label takes among its kind (cast members by hits, movies by box office).
    * keepView leaves the camera where the reader put it (a group was added); otherwise the view starts over. */
   function setScene(next, keepView) {
     clearScene();
     boxes = new Map();
+    flat = [];                   // what was on screen belongs to the scene that is going
+    labelled = [];
+    labelBoxes = [];
     // The ceilings are checked again here, before any object is made.
     if (!logic.withinCaps(next.bodies.length, next.lines.length)) {
       next = { bodies: [], lines: [], fit: 1, center: { x: 0, y: 0, z: 0 } };
@@ -160,7 +164,7 @@ function createStage(options) {
       cubes.forEach((body, at) => {
         dummy.position.set(safe(body.x, -1e5, 1e5), safe(body.y, -1e5, 1e5), safe(body.z, -1e5, 1e5));
         dummy.scale.setScalar(safe(body.r * 2, 0.01, 1000));
-        dummy.rotation.set(0, CUBE_TURN, 0);      // a corner toward the reader at the start, so it reads as a cube and not a square
+        dummy.rotation.set(0, logic.CUBE_TURN * DEGREES, 0);   // a corner toward the reader at the start, so it reads as a cube and not a square
         dummy.updateMatrix();
         meshes.cubes.setMatrixAt(at, dummy.matrix);
       });
@@ -295,10 +299,14 @@ function createStage(options) {
     renderer.render(scene, camera);
     frames += 1;
 
+    // A cube's outline on screen changes as the view turns; every cube has the same one.
+    const now = getView();
+    const cube = logic.cubeExtent(logic.CUBE / 2 * zoom, now.azimuth, Math.PI / 2 - now.polar);
     flat = current.bodies.map((body) => {
       point.set(body.x, body.y, body.z).project(camera);
       const x = (point.x + 1) / 2 * size.width, y = (1 - point.y) / 2 * size.height;
-      return { x, y, r: logic.reach(body) * zoom, kind: body.kind,
+      const rx = body.kind === "p" ? cube.rx : body.r * zoom, ry = body.kind === "p" ? cube.ry : body.r * zoom;
+      return { x, y, rx, ry, r: Math.max(rx, ry), kind: body.kind, depth: -point.z,     // depth grows toward the reader
         shown: x >= 0 && y >= 0 && x <= size.width && y <= size.height };
     });
     drawOverlay();
@@ -309,40 +317,50 @@ function createStage(options) {
 
   function boxFor(text, strong) {
     const key = (strong ? "b:" : "r:") + text;
-    if (!measurer) { return { lines: [], w: 0, h: 0 }; }   // no way to measure text: no labels; the details still name everything
+    if (!measurer) { return { lines: [], w: 0, h: 0, folded: null }; }   // no way to measure text: no labels; the details still name everything
     if (!boxes.has(key)) {
       measurer.font = strong ? LABEL_FONT_STRONG : LABEL_FONT;
+      const measure = (words) => measurer.measureText(words).width;
       const limit = size.width < 600 ? 132 : 220;
-      boxes.set(key, logic.labelBox(text, (words) => measurer.measureText(words).width, limit, LABEL_LINE));
+      const boxed = logic.labelBox(text, measure, limit, LABEL_LINE);
+      // The same words on two lines of about equal length, for where one line has no room.
+      const folded = boxed.lines.length === 1 && text.indexOf(" ") !== -1 ? logic.labelBox(text, measure, Math.max(40, boxed.w * 0.62), LABEL_LINE) : null;
+      boxed.folded = folded && folded.lines.length === 2 ? folded : null;
+      boxes.set(key, boxed);
     }
     return boxes.get(key);
   }
 
   function drawOverlay() {
-    // Priority: the selection and its neighbours, search matches, every cast member, then movies by box office.
+    // In order: the selection and its neighbours, search matches, cast members by hits, then movies by box office.
     const ranked = [];
     const seen = new Set();
-    const offer = (at, always) => {
+    const offer = (at) => {
       const body = current.bodies[at];
       if (seen.has(at) || !body.label || !flat[at].shown) { return; }
       seen.add(at);
       const strong = body.kind === "p" || body.key === marks.selected;
       const boxed = boxFor(body.label, strong);
       if (boxed.lines.length > 2 && body.key !== marks.selected) { return; }   // three lines is too much for the stage; the details and lists have it
-      ranked.push({ at, self: at, body, strong, boxed, always, x: flat[at].x, y: flat[at].y, r: flat[at].r, w: boxed.w, h: boxed.h,
-        far: body.kind === "p" ? safe(body.around * camera.zoom, 0, 2000) : 0 });
+      // A name goes where the layout kept room for it; a title first tries the side facing away from its cube.
+      const prefer = body.kind === "p" ? body.nameAt || 0
+        : (body.home >= 0 && flat[body.home] ? logic.placeFacing(flat[at].x - flat[body.home].x, flat[at].y - flat[body.home].y) : 0);
+      ranked.push({ at, self: at, body, strong, boxed, first: body.kind === "p", prefer,
+        x: flat[at].x, y: flat[at].y, rx: flat[at].rx, ry: flat[at].ry, w: boxed.w, h: boxed.h,
+        folded: boxed.folded ? { w: boxed.folded.w, h: boxed.folded.h } : null });
     };
-    current.bodies.forEach((body, at) => { if (body.key === marks.selected) { offer(at, true); } });
-    current.bodies.forEach((body, at) => { if (marks.near.has(body.key)) { offer(at, true); } });
-    current.bodies.forEach((body, at) => { if (marks.found.has(body.key)) { offer(at, true); } });
-    current.bodies.forEach((body, at) => { if (body.kind === "p") { offer(at, false); } });
-    current.bodies.map((body, at) => at).filter((at) => current.bodies[at].kind === "m")
-      .sort((a, b) => current.bodies[a].order - current.bodies[b].order)
-      .forEach((at) => offer(at, false));
+    const byOrder = (kind) => current.bodies.map((body, at) => at).filter((at) => current.bodies[at].kind === kind)
+      .sort((a, b) => current.bodies[a].order - current.bodies[b].order);
+    current.bodies.forEach((body, at) => { if (body.key === marks.selected) { offer(at); } });
+    current.bodies.forEach((body, at) => { if (marks.near.has(body.key)) { offer(at); } });
+    current.bodies.forEach((body, at) => { if (marks.found.has(body.key)) { offer(at); } });
+    byOrder("p").forEach(offer);
+    byOrder("m").forEach(offer);
 
     const places = logic.placeLabels(ranked, flat, size, logic.MAX_LABELS);
     const used = new Set();
     labelled = [];
+    labelBoxes = [];
     ranked.forEach((item, at) => {
       const place = places[at];
       if (!place) { return; }
@@ -353,10 +371,11 @@ function createStage(options) {
         overlay.appendChild(held.node);
       }
       const node = held.node;
-      const text = item.boxed.lines.join("\n");
+      const shape = place.folded ? item.boxed.folded : item.boxed;
+      const text = shape.lines.join("\n");
       if (held.text !== text) {
         node.textContent = "";
-        item.boxed.lines.forEach((line) => {
+        shape.lines.forEach((line) => {
           const span = document.createElement("span");
           span.textContent = line;
           node.appendChild(span);
@@ -364,10 +383,11 @@ function createStage(options) {
         held.text = text;
       }
       node.className = "label" + (item.strong ? " strong" : "") + " " + place.side;
-      node.style.width = item.w + "px";
+      node.style.width = shape.w + "px";
       node.style.transform = "translate(" + place.left + "px, " + place.top + "px)";
       used.add(item.body.key);
       labelled.push(item.body.key);
+      labelBoxes.push({ at: item.at, left: place.left, top: place.top, w: shape.w, h: shape.h });
     });
     labelPool.forEach((held, key) => {
       if (!used.has(key)) { held.node.remove(); labelPool.delete(key); }
@@ -489,8 +509,11 @@ function createStage(options) {
   function onClick(event) {
     if (lost || !down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > TAP_SLOP) { return; }
     const edge = canvas.getBoundingClientRect();
-    const at = logic.pickBody(flat.map((body) => (body.shown ? body : { x: -1e6, y: -1e6, r: 0, kind: body.kind })),
-      event.clientX - edge.left, event.clientY - edge.top);
+    const x = event.clientX - edge.left, y = event.clientY - edge.top;
+    // A label is part of its body: a tap on the words selects what they name.
+    const onLabel = labelBoxes.filter((box) => x >= box.left && x <= box.left + box.w && y >= box.top && y <= box.top + box.h)[0];
+    const at = onLabel ? onLabel.at
+      : logic.pickBody(flat.map((body) => (body.shown ? body : { x: -1e6, y: -1e6, r: 0, kind: body.kind })), x, y);
     const id = at === -1 ? null : Number(current.bodies[at].id);
     // A hit reaches the data only as a kind and a whole number.
     options.onPick(at !== -1 && Number.isSafeInteger(id) ? { kind: current.bodies[at].kind === "p" ? "p" : "m", id } : null);
@@ -558,6 +581,8 @@ function createStage(options) {
     setScene, setMarks, turn, tilt, zoomBy, reset, focusOn, getView, dispose,
     setView(saved) { place(saved.azimuth, saved.polar, saved.zoom, saved.target); },
     setDrag(on) { drag = on === true; },
+    /* The size a label with this text will have, in px: {w, h}. */
+    measure(text, strong) { const boxed = boxFor(text, strong === true); return { w: boxed.w, h: boxed.h }; },
     size() { return { width: size.width, height: size.height }; },
     /* What a test or a capture script may read: what is on screen now. Nothing about the device. */
     inspect() {
@@ -572,8 +597,12 @@ function createStage(options) {
         bodies: current.bodies.map((body, at) => ({
           key: body.key, kind: body.kind, hollow: body.hollow,
           x: flat[at] ? Math.round(flat[at].x * 10) / 10 : null, y: flat[at] ? Math.round(flat[at].y * 10) / 10 : null,
-          r: Math.round(body.r * camera.zoom * 100) / 100, labelled: labelled.indexOf(body.key) !== -1
+          r: Math.round(body.r * camera.zoom * 100) / 100,
+          rx: flat[at] ? Math.round(flat[at].rx * 100) / 100 : null, ry: flat[at] ? Math.round(flat[at].ry * 100) / 100 : null,
+          depth: flat[at] ? flat[at].depth : null,
+          labelled: labelled.indexOf(body.key) !== -1
         })),
+        labels: labelBoxes.map((box) => ({ key: current.bodies[box.at].key, left: box.left, top: box.top, w: box.w, h: box.h })),
         lines: current.lines.length
       };
     }

@@ -24,13 +24,18 @@
   var MAX_LABELS = 150;
   var CUBE = 20;                   // a cast member's cube, in px at the starting view; its size means nothing
   var SMALL = 4;                   // a movie under this radius (px at the starting view) keeps a ring so it can be seen
-  var SPREAD_MOST = 2;             // a few cast members are not flung across the whole stage: at most twice their own room
   var MARGIN = 16;                 // kept clear inside the stage at the starting view
   var RESET_TILT = 20;             // degrees above level at the starting view
   var PICK_REACH = 22;             // a tap this close to a body's center selects it
   var GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
   var GAP = 3;
-  var FAR_MOST = 48;               // px: the farthest a cast member's name may sit from the cube's edge
+  var CUBE_TURN = 35;              // degrees each cube is turned, so a corner faces the reader at the start
+  var LABEL_GAP = 2;               // px between a label and the body it names: a label always touches its own body
+  var ROOM = 2;                    // how far out a cube's movies stand: their ring's radius squared is this many times the room they take
+  var TITLE_ROOM = 6;              // how much further out a cube's movies stand for each movie it has, so their titles have room
+  var OPEN_STEPS = [2.4, 2.2, 2, 1.8, 1.6, 1.45, 1.3, 1.15];   // how much further out movies may stand when the stage has room to spare
+  var SCAN_STEP = 4;               // px, at least, between the places tried when packing the stage
+  var SMALLEST_FIT = 0.25;         // the smallest starting zoom the packing will choose on its own
   var LIMIT = 100000;              // no coordinate leaves this range
 
   // ------------------------------------------------------------------ words
@@ -432,6 +437,48 @@
     return { x: view.width / 2 + right * view.zoom, y: view.height / 2 - up * view.zoom, depth: toward };
   }
 
+  /* How far a cube reaches on screen from its center, across and up, for a view turned by azimuth and
+   * tilted by tilt (radians), at zoom 1. half is half its side. Labels sit flush against this outline. */
+  function cubeExtent(half, azimuth, tilt) {
+    var turn = CUBE_TURN * Math.PI / 180;
+    var sinA = Math.sin(azimuth), cosA = Math.cos(azimuth), sinT = Math.sin(tilt), cosT = Math.cos(tilt);
+    var rx = 0, ry = 0;
+    [-1, 1].forEach(function (i) {
+      [-1, 1].forEach(function (j) {
+        [-1, 1].forEach(function (k) {
+          var dx = half * (i * Math.cos(turn) + k * Math.sin(turn)), dy = half * j, dz = half * (-i * Math.sin(turn) + k * Math.cos(turn));
+          rx = Math.max(rx, Math.abs(dx * cosA - dz * sinA));
+          ry = Math.max(ry, Math.abs(-dx * sinT * sinA + dy * cosT - dz * sinT * cosA));
+        });
+      });
+    });
+    return { rx: rx, ry: ry };
+  }
+
+  /* Which of the eight places faces the way (dx, dy) points on screen (dy grows downward): the place
+   * a movie's title tries first is the one facing away from its cube. */
+  function placeFacing(dx, dy) {
+    var eighth = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));     // 0 after, 2 below, 4 or -4 before, -2 above
+    return [0, 4, 2, 5, 1, 7, 3, 6][(eighth + 8) % 8];
+  }
+
+  /* The eight places a label of size w by h may take, each touching its body (center x, y; reaching
+   * rx across and ry up): after it, before it, below, above, then the four corners. */
+  function flushPlaces(x, y, rx, ry, w, h) {
+    var across = rx + LABEL_GAP, up = ry + LABEL_GAP;
+    var cornerX = across * Math.SQRT1_2, cornerY = up * Math.SQRT1_2;
+    return [
+      { side: "after", left: x + across, top: y - h / 2 },
+      { side: "before", left: x - across - w, top: y - h / 2 },
+      { side: "below", left: x - w / 2, top: y + up },
+      { side: "above", left: x - w / 2, top: y - up - h },
+      { side: "after", left: x + cornerX, top: y + cornerY },
+      { side: "before", left: x - cornerX - w, top: y + cornerY },
+      { side: "after", left: x + cornerX, top: y - cornerY - h },
+      { side: "before", left: x - cornerX - w, top: y - cornerY - h }
+    ];
+  }
+
   function resetView(layout, stage) {
     return { azimuth: 0, tilt: RESET_TILT * Math.PI / 180, zoom: layout.fit, center: layout.center,
       width: stage.width, height: stage.height };
@@ -465,14 +512,18 @@
   /* Positions for everything drawingSet() chose. No randomness and no simulation: the same set and
    * stage size give the same numbers, and a group already placed does not move when a later group is added.
    *
-   * Units are px at the starting view on a stage this size. Each group of cast members sits along a
-   * spiral over an egg-shaped shell around the middle (the first group inside, later groups outside it);
-   * a movie with one cast member sits on a sphere around that cube, biggest first; a movie with two sits
-   * on the line between them; with three or more, in the middle of them.
+   * Units are px at full size on a stage this size. Cast members are packed outward from the middle of
+   * the stage as it looks at the starting view, in their group's order, each with room for their own
+   * movies, on a dome (the middle nearest the reader); later groups go outside the first. A movie with
+   * one cast member sits on a sphere around that cube, biggest first; a movie with two sits on the line
+   * between them; with three or more, in the middle of them.
+   *
+   * nameBox(person id), optional, gives the size in px of that cast member's name: with it, the first
+   * group is packed so every name has its place after its cube at the starting view.
    *
    * Returns {bodies, lines, fit, center, rMax}. fit is the zoom at which everything is inside the stage
    * with the margin, never over 1, so a movie is never drawn bigger than its size at the starting scale. */
-  function layoutScene(set, stage, maxRevenue) {
+  function layoutScene(set, stage, maxRevenue, nameBox) {
     var width = clamp(stage.width, 200, 4000), height = clamp(stage.height, 200, 4000);
     var size = sizesFor(width);
     var cubeHalf = size.cube / 2;
@@ -485,7 +536,7 @@
     function add(kind, id, at, r, hollow) {
       var body = {
         key: kind + id, kind: kind, id: id,
-        around: 0,             // for a cube: how far its own movies reach from it
+        home: -1,              // for a movie around one cube: that cube's place in the list
         x: clamp(at.x, -LIMIT, LIMIT), y: clamp(at.y, -LIMIT, LIMIT), z: clamp(at.z, -LIMIT, LIMIT),
         r: clamp(r, 0, 1000), hollow: hollow === true,
         small: kind === "m" && (hollow === true || r < SMALL),
@@ -497,20 +548,107 @@
     }
     function radiusOf(movie) { return movieRadius(movie.revenue, maxRevenue, size.rMax); }
 
-    var reachedOut = 0;        // the widest reach of a cube's own movies in the group placed last
-    var firstShell = null, firstNatural = 1, grown = 1;
+    // Packing: each cast member with the reach of their own movies is a disc on the stage at the
+    // starting view, and (first group) their name is a box after the cube. Discs never overlap discs;
+    // name boxes never overlap name boxes or cubes. A name may lie over another cast member's movies.
+    var packed = [];           // what is placed so far, in px at the first group's scale: {x, y, r, tag, cube, n}
+    var scale = 1;             // the first group's starting zoom: px per unit
+    var spheres = [];          // every cube with the reach of its own movies, in units
+    var wider = clamp(Math.sqrt(width / height), 0.7, 1.5);
+    var scanStep = Math.max(SCAN_STEP, Math.min(width, height) / 90);    // px between the places tried
+    /* The n-th place to try: outward from the middle of the stage, evenly spread, stretched to the stage's shape. */
+    function spotAt(n) {
+      var r = scanStep * Math.sqrt(n), angle = n * GOLDEN_ANGLE;
+      return { x: width / 2 + r * Math.cos(angle) * wider, y: height / 2 + r * Math.sin(angle) / wider };
+    }
+    function overlap(a, b) {
+      return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    }
+    function discClashes(one, list) {
+      for (var k = 0; k < list.length; k++) {
+        if (Math.hypot(one.x - list[k].x, one.y - list[k].y) < one.r + list[k].r) { return true; }
+      }
+      return false;
+    }
+    function nameClashes(one, list) {
+      for (var k = 0; k < list.length; k++) {
+        var other = list[k];
+        if (one.tag && ((other.tag && overlap(one.tag, other.tag)) || overlap(one.tag, other.cube))) { return true; }
+        if (other.tag && overlap(one.cube, other.tag)) { return true; }
+      }
+      return false;
+    }
+    /* Places a group at zoom f, each at the first free place outward from `from`. inside: everything
+     * must be within the stage (bodies within the margin). Returns the places in px, or null if one has no room. */
+    function pack(systems, names, f, inside, from) {
+      var edge = cubeExtent(cubeHalf * f, 0, tilt);
+      if (inside) {
+        // Cheap first: more disc, or more name, than the stage has room for cannot fit however it is arranged.
+        var discs = 0, tags = 0;
+        systems.forEach(function (system, at) {
+          discs += Math.PI * Math.pow(system.reach * f + GAP, 2);
+          if (names[at]) { tags += (names[at].w + 6) * (names[at].h + 6); }
+        });
+        if (discs > 0.9 * (width - 2 * MARGIN) * (height - 2 * MARGIN) || tags > 0.9 * width * height) { return null; }
+      }
+      var done = [];
+      var last = Math.pow(0.8 * Math.max(width, height) / scanStep, 2) * (inside ? 1 : 200);   // inside: far enough to reach the stage's corners
+      for (var i = 0; i < systems.length; i++) {
+        var r = systems[i].reach * f + GAP, name = names[i], found = null;
+        for (var n = from; n < last && !found; n++) {
+          var at = spotAt(n);
+          if (inside && (at.x - r + GAP < MARGIN || at.x + r - GAP > width - MARGIN || at.y - r + GAP < MARGIN || at.y + r - GAP > height - MARGIN)) { continue; }
+          var one = { x: at.x, y: at.y, r: r, n: n, tag: null, side: 0,
+            cube: { left: at.x - edge.rx - 1, right: at.x + edge.rx + 1, top: at.y - edge.ry - 1, bottom: at.y + edge.ry + 1 } };
+          if (discClashes(one, packed) || discClashes(one, done)) { continue; }
+          if (!name) {
+            if (!nameClashes(one, packed) && !nameClashes(one, done)) { found = one; }
+            continue;
+          }
+          // The name goes in the first of the eight places beside the cube that is free here, with room kept around it.
+          var sides = flushPlaces(at.x, at.y, edge.rx, edge.ry, name.w, name.h);
+          for (var side = 0; side < sides.length && !found; side++) {
+            var place = sides[side];
+            if (inside && (place.left < 3 || place.left + name.w > width - 3 || place.top < 3 || place.top + name.h > height - 3)) { continue; }
+            one.tag = { left: place.left - 3, right: place.left + name.w + 3, top: place.top - 3, bottom: place.top + name.h + 3 };
+            one.side = side;
+            if (!nameClashes(one, packed) && !nameClashes(one, done)) { found = one; }
+          }
+        }
+        if (!found) { return null; }
+        done.push(found);
+      }
+      return done;
+    }
+    /* The largest zoom, 1 at most and in steps of a twentieth, at which a group fits inside the stage;
+     * null if it does not fit even at the smallest. */
+    function largestFit(systems, names) {
+      for (var twentieths = 20; twentieths >= SMALLEST_FIT * 20; twentieths--) {
+        var places = pack(systems, names, twentieths / 20, true, 0);
+        if (places) { return { f: twentieths / 20, places: places }; }
+      }
+      return null;
+    }
+
     var placedMovies = new Set();
     var flatView = { azimuth: 0, tilt: tilt, zoom: 1, center: { x: 0, y: 0, z: 0 }, width: 0, height: 0 };
 
-    /* True when, at the starting view, less than a sliver of `body` shows past a nearer body,
-     * or `body` leaves less than a sliver of a farther one. */
-    function covers(body) {
+    var nameRoom = [];         // where the first group's names go at the starting view, in units: {left, right, top, bottom}
+
+    /* True when, at the starting view, less than a sliver of `body` shows past a nearer body, or
+     * `body` leaves less than a sliver of a farther one; with underNames, also when it sits under a name. */
+    function covers(body, underNames) {
       var at = project(flatView, body), r = reach(body);
+      var sliver = 4.5 / scale;          // 4 px and a little at the starting zoom
+      if (underNames && nameRoom.some(function (room) {
+        var dx = Math.max(room.left - at.x, 0, at.x - room.right), dy = Math.max(room.top - at.y, 0, at.y - room.bottom);
+        return dx * dx + dy * dy < r * r;
+      })) { return true; }
       return bodies.some(function (other) {
         if (other === body) { return false; }
         var there = project(flatView, other);
         var apart = Math.hypot(at.x - there.x, at.y - there.y);
-        return there.depth > at.depth ? apart + r - reach(other) < 5 : apart + reach(other) - r < 5;
+        return there.depth > at.depth ? apart + r - reach(other) < sliver : apart + reach(other) - r < sliver;
       });
     }
 
@@ -540,147 +678,95 @@
         }
       });
 
-      // Each cube's own sphere of movies (big enough that they do not pile up), the room each cube then
-      // needs from its neighbours, and the sphere on which the whole group would sit shoulder to shoulder.
-      function sized() {
-        var systems = group.map(function (item, at) {
+      // Movies shared with another cube sit on the line between the two: each cube keeps half the
+      // room that line needs, so the two are never pushed closer than their shared movies are wide.
+      var sharedRoom = group.map(function () { return cubeReach; });
+      between.forEach(function (items) {
+        var wide = GAP, biggest = 0;
+        items.forEach(function (item) { wide += 2 * radiusOf(item.movie) + GAP; biggest = Math.max(biggest, radiusOf(item.movie)); });
+        items[0].anchors.forEach(function (id) {
+          var at = ids.get(id);
+          sharedRoom[at] = Math.max(sharedRoom[at], cubeReach + (items[0].anchors.length === 2 ? wide / 2 : 2 * biggest + GAP));
+        });
+      });
+      // Each cube's own sphere of movies. The more movies and the bigger they are, the further out they
+      // stand, so that at the starting view they do not hide each other. open: how much further still.
+      // titles: also far enough out that each movie's title has room beside it.
+      function systemsFor(open, titles) {
+        return group.map(function (item, at) {
           var own = around[at];
-          if (!own.length) { return { ring: 0, reach: cubeReach }; }
+          if (!own.length) { return { ring: 0, reach: sharedRoom[at] * open }; }
           var area = 0, biggestR = 0;
           own.forEach(function (film) { area += Math.pow(film.r + GAP, 2); biggestR = Math.max(biggestR, film.r); });
-          var ring = Math.max(cubeReach + biggestR + GAP, Math.sqrt(0.6 * area));
-          return { ring: ring, reach: ring + biggestR };
+          var ring = Math.max(cubeReach + biggestR + GAP, Math.sqrt(ROOM * area), titles ? cubeReach + TITLE_ROOM * own.length : 0) * open;
+          return { ring: ring, reach: Math.max(ring + biggestR, sharedRoom[at] * open) };
         });
-        var maxReach = 0, sumReach = 0;
-        systems.forEach(function (system) { maxReach = Math.max(maxReach, system.reach); sumReach += system.reach; });
-        // Room between neighbours: their two spheres, or the movies that sit between them.
-        var steps = [];
-        for (var i = 0; i + 1 < group.length; i++) {
-          var room = systems[i].reach + systems[i + 1].reach + GAP * 2;
-          var pair = [group[i].person.id, group[i + 1].person.id].sort(function (a, b) { return a - b; }).join(",");
-          if (between.has(pair)) {
-            var need = 2 * cubeReach + GAP;
-            between.get(pair).forEach(function (item) { need += 2 * radiusOf(item.movie) + GAP; });
-            room = Math.max(room, need);
-          }
-          steps.push(room);
-        }
-        var shares = group.map(function (item, at) {    // the shell area each cube needs: its step to its neighbours, squared
-          var before = at > 0 ? steps[at - 1] : null, after = at < steps.length ? steps[at] : null;
-          var step = before === null ? (after === null ? 2 * systems[at].reach : after) : (after === null ? before : (before + after) / 2);
-          return step * step;
-        });
-        var shareTotal = shares.reduce(function (sum, area) { return sum + area; }, 0);
-        return { systems: systems, maxReach: maxReach, meanReach: sumReach / Math.max(1, systems.length), steps: steps,
-          shares: shares, shareTotal: shareTotal, natural: Math.sqrt(shareTotal / (4 * Math.PI)) * 1.1 };
       }
-      /* The egg-shaped shell that fills this stage at the starting view, and the radius of a sphere with its area. */
-      function stageShell(meanReach) {
-        var halfWide = Math.max(20, (width - 2 * MARGIN) / 2 - meanReach);
-        var halfHigh = Math.max(20, (height - 2 * MARGIN) / 2 - meanReach);
-        var deep = Math.min(halfWide, 0.75 * halfHigh / Math.sin(tilt));
-        var egg = { x: halfWide, z: deep,
-          y: Math.sqrt(Math.max(halfHigh * halfHigh - Math.pow(deep * Math.sin(tilt), 2), 1)) / Math.cos(tilt) };
-        egg.across = Math.pow((Math.pow(egg.x * egg.y, 1.6) + Math.pow(egg.x * egg.z, 1.6) + Math.pow(egg.y * egg.z, 1.6)) / 3, 1 / 3.2);
-        return egg;
-      }
-      var plan = sized();
-      var systems = plan.systems, maxReach = plan.maxReach, meanReach = plan.meanReach, steps = plan.steps;
-      var shares = plan.shares, shareTotal = plan.shareTotal, natural = plan.natural;
+      var systems = systemsFor(1, false);
 
-      // The cubes of a group go along a spiral over that shell around the middle (the first group inside,
-      // later groups on wider shells), so neighbours in the order sit next to each other and the stage is
-      // filled at the starting view.
-      var shell;
+      // Where each goes at the starting view: packed outward from the middle of the stage in the
+      // group's order (sharers first and next to each other), no cast member's movies over another's.
+      // The first group is drawn as large as fits with every name beside its cube; if the names cannot
+      // all have room, as large as the bodies fit. Later groups go outside what is already there.
+      var noNames = group.map(function () { return null; });
+      var places;
       if (groupAt === 0) {
-        var egg = stageShell(meanReach);
-        var across = egg.across;
-        // Crowded (the shell is smaller than they need): it grows, and the starting zoom shrinks to fit it.
-        // Roomy: a few cast members keep to the middle instead of the stage's far corners.
-        var spare = across / natural;
-        var resize = spare < 1 ? 1 / spare : (spare > SPREAD_MOST ? SPREAD_MOST / spare : 1);
-        shell = { x: egg.x * resize, y: egg.y * resize, z: egg.z * resize };
-        firstShell = shell;
-        firstNatural = across * resize;
-        grown = 1;
-      } else {
-        var smallest = Math.min(firstShell.x, firstShell.y, firstShell.z);
-        grown = Math.max(grown + (reachedOut + maxReach + GAP * 2) / smallest, natural / firstNatural);
-        shell = { x: firstShell.x * grown, y: firstShell.y * grown, z: firstShell.z * grown };
-      }
-
-      function positions(onShell, phase) {
-        if (group.length === 1 && groupAt === 0) { return [{ x: 0, y: 0, z: 0 }]; }
-        if (group.length === 2 && groupAt === 0) {
-          return [{ x: -steps[0] / 2, y: 0, z: 0 }, { x: steps[0] / 2, y: 0, z: 0 }];
-        }
-        var passed = 0, angle = phase, lastHeight = 0;
-        return group.map(function (item, at) {
-          var h = 1 - 2 * (passed + shares[at] / 2) / shareTotal;   // top to bottom, by the area each needs
-          passed += shares[at];
-          if (at > 0) {
-            var midway = (h + lastHeight) / 2;
-            angle += Math.min(2.4, (steps[at - 1] / natural) / Math.sqrt(Math.max(0.05, 1 - midway * midway)));
-          }
-          lastHeight = h;
-          var ring = Math.sqrt(Math.max(0, 1 - h * h));
-          return { x: onShell.x * ring * Math.sin(angle), y: onShell.y * h, z: onShell.z * ring * Math.cos(angle) };
-        });
-      }
-      function flatten(spot) {
-        return { x: spot.x, y: spot.y * Math.cos(tilt) - spot.z * Math.sin(tilt) };
-      }
-
-      // Turn the spiral to the angle where the cubes sit furthest apart at the starting view.
-      var earlier = bodies.filter(function (body) { return body.kind === "p"; });
-      var phase = 0;
-      if (group.length > 2 || groupAt > 0) {
-        var bestScore = Infinity;
-        for (var turn = 0; turn < 24; turn++) {
-          var tryPhase = turn * Math.PI / 12;
-          var flat = positions(shell, tryPhase).concat(earlier).map(flatten);
-          var score = 0;
-          for (var a = 0; a < group.length; a++) {
-            for (var b = a + 1; b < flat.length; b++) {
-              var apart = Math.hypot(flat[a].x - flat[b].x, flat[a].y - flat[b].y);
-              if (apart < 90) { score += (90 - apart) * (90 - apart); }
-            }
-          }
-          if (score < bestScore - 1e-9) { bestScore = score; phase = tryPhase; }
-        }
-      }
-      // The first group is pulled in until every cube's own movies are inside the stage at full size,
-      // unless that would crowd them; then the starting zoom shrinks instead (see fit below).
-      if (groupAt === 0 && group.length > 2) {
-        for (var pass0 = 0; pass0 < 4; pass0++) {
-          var overWide = 1, overHigh = 1;
-          positions(shell, phase).forEach(function (spot, at) {
-            var seen = flatten(spot);
-            overWide = Math.max(overWide, (Math.abs(seen.x) + systems[at].reach) / (width / 2 - MARGIN));
-            overHigh = Math.max(overHigh, (Math.abs(seen.y) + systems[at].reach) / (height / 2 - MARGIN));
+        var names = typeof nameBox === "function" ? group.map(function (item) { return nameBox(item.person.id); }) : noNames;
+        var fitted = largestFit(systems, names);
+        if (fitted) { fitted.named = true; } else { fitted = largestFit(systems, noNames); }
+        if (fitted && fitted.f === 1) {
+          // Room to spare at full size: the movies stand as far out from their cubes as still fits,
+          // with room for their titles if that fits too. This fills the stage instead of leaving its edges empty.
+          [true, false].some(function (titles) {
+            return OPEN_STEPS.concat(titles ? [1] : []).some(function (open) {
+              var wider = systemsFor(open, titles);
+              var roomy = pack(wider, fitted.named ? names : noNames, 1, true, 0);
+              if (!roomy) { return false; }
+              systems = wider;
+              fitted.places = roomy;
+              return true;
+            });
           });
-          if (overWide <= 1.001 && overHigh <= 1.001) { break; }
-          var roomLeft = Math.max(1, Math.min(shell.x, shell.y, shell.z) / natural);   // how far it can shrink before the cubes touch
-          var pullWide = Math.max(1 / overWide, 1 / roomLeft), pullHigh = Math.max(1 / overHigh, 1 / roomLeft);
-          shell = { x: shell.x * pullWide, z: shell.z * pullWide, y: shell.y * pullHigh };
         }
-        firstShell = shell;
+        if (fitted) {
+          scale = fitted.f;
+          places = fitted.places;
+        } else {
+          scale = SMALLEST_FIT;
+          places = pack(systems, noNames, scale, false, 0);
+        }
+      } else {
+        var reached = packed.reduce(function (most, one) { return Math.max(most, one.n); }, 0);
+        places = pack(systems, noNames, scale, false, Math.floor(reached * 0.85));     // outside what is there, not searching through it again
       }
-
-      var spots = positions(shell, phase);
+      var depth = 0.4 * Math.min(width, height) / scale;      // how far the middle of the drawing stands toward the reader
+      var spots = places.map(function (one, at) {
+        packed.push(one);
+        if (one.tag) {
+          nameRoom.push({ left: (one.tag.left - width / 2) / scale, right: (one.tag.right - width / 2) / scale,
+            top: (one.tag.top - height / 2) / scale, bottom: (one.tag.bottom - height / 2) / scale });
+        }
+        var across = (one.x - width / 2) / scale, up = (height / 2 - one.y) / scale;
+        var out = Math.min(3, Math.pow((one.x - width / 2) / (width / 2), 2) + Math.pow((one.y - height / 2) / (height / 2), 2));
+        var z = depth * (0.5 - out);                           // a dome: the middle nearest, the rim furthest
+        // The height that puts it at `up` on the tilted starting view.
+        var spot = { x: across, y: (up + z * Math.sin(tilt)) / Math.cos(tilt), z: z };
+        spheres.push({ across: across, up: up, reach: systems[at].reach });
+        return spot;
+      });
       var movable = [];          // this group's movies around one cube: {body, spot, offset}
       group.forEach(function (item, at) {
         var cube = add("p", item.person.id, spots[at], cubeHalf, false);
-        cube.around = clamp(systems[at].reach, 0, 1000);
+        cube.nameAt = places[at].side;
         var own = around[at].slice().sort(function (a, b) { return (b.r - a.r) || (a.movie.id - b.movie.id); });
         own.forEach(function (film, k) {
           var offset = onSphere(k, own.length, systems[at].ring, at * 2.4);
           var body = add("m", film.movie.id, { x: spots[at].x + offset.x, y: spots[at].y + offset.y, z: spots[at].z + offset.z },
             film.r, film.hollow);
+          body.home = cube.index;
           movable.push({ body: body, spot: spots[at], offset: offset });
         });
       });
-      reachedOut = maxReach;
 
       // Movies with two or more cast members: on the line between two, in the middle of more.
       between.forEach(function (items) {
@@ -701,21 +787,26 @@
         });
       });
 
-      // Nothing may start out hidden: a movie that sits behind or in front of another body at the
-      // starting view is walked around its cube, a twelfth of a turn at a time, until both show.
+      // Nothing may start out hidden, and a name should not have a movie under it: a movie that sits
+      // behind or in front of another body, or under a name, at the starting view is walked around its
+      // cube, a twelfth of a turn at a time, until it is clear; if no place is clear of both, to one
+      // where it is at least not hidden.
       for (var pass = 0; pass < 3; pass++) {
         var moved = false;
         movable.forEach(function (film) {
-          if (!covers(film.body)) { return; }
+          if (!covers(film.body, true)) { return; }
           var home = { x: film.body.x, z: film.body.z };
-          for (var twelfth = 1; twelfth < 12; twelfth++) {
-            var spin = twelfth * Math.PI / 6;
-            film.body.x = clamp(film.spot.x + film.offset.x * Math.cos(spin) + film.offset.z * Math.sin(spin), -LIMIT, LIMIT);
-            film.body.z = clamp(film.spot.z - film.offset.x * Math.sin(spin) + film.offset.z * Math.cos(spin), -LIMIT, LIMIT);
-            if (!covers(film.body)) { moved = true; return; }
+          for (var strict = 1; strict >= 0; strict--) {
+            if (strict === 0 && !covers(film.body, false)) { return; }
+            for (var twelfth = 1; twelfth < 12; twelfth++) {
+              var spin = twelfth * Math.PI / 6;
+              film.body.x = clamp(film.spot.x + film.offset.x * Math.cos(spin) + film.offset.z * Math.sin(spin), -LIMIT, LIMIT);
+              film.body.z = clamp(film.spot.z - film.offset.x * Math.sin(spin) + film.offset.z * Math.cos(spin), -LIMIT, LIMIT);
+              if (!covers(film.body, strict === 1)) { moved = true; return; }
+            }
+            film.body.x = home.x;
+            film.body.z = home.z;
           }
-          film.body.x = home.x;
-          film.body.z = home.z;
         });
         if (!moved) { break; }
       }
@@ -730,26 +821,12 @@
       });
     });
 
-    // The middle of everything, and the zoom at which all of it is inside the stage at the starting view.
-    var low = { x: Infinity, y: Infinity, z: Infinity }, high = { x: -Infinity, y: -Infinity, z: -Infinity };
-    bodies.forEach(function (body) {
-      ["x", "y", "z"].forEach(function (axis) {
-        low[axis] = Math.min(low[axis], body[axis] - reach(body));
-        high[axis] = Math.max(high[axis], body[axis] + reach(body));
-      });
+    // The starting zoom: the first group's own, or smaller when later groups reach past the stage.
+    var fit = scale;
+    spheres.forEach(function (one) {
+      fit = Math.min(fit, (width / 2 - MARGIN) / (Math.abs(one.across) + one.reach), (height / 2 - MARGIN) / (Math.abs(one.up) + one.reach));
     });
-    var center = bodies.length ? { x: (low.x + high.x) / 2, y: (low.y + high.y) / 2, z: (low.z + high.z) / 2 } : { x: 0, y: 0, z: 0 };
-    var view = { azimuth: 0, tilt: tilt, zoom: 1, center: center, width: 0, height: 0 };
-    var halfWide = 1, halfHigh = 1;
-    bodies.forEach(function (body) {
-      var at = project(view, body);
-      var edge = reach(body) + 2;
-      halfWide = Math.max(halfWide, Math.abs(at.x) + edge);
-      halfHigh = Math.max(halfHigh, Math.abs(at.y) + edge);
-    });
-    var fit = clamp(Math.min(1, (width / 2 - MARGIN) / halfWide, (height / 2 - MARGIN) / halfHigh), 0.01, 1);
-
-    return { bodies: bodies, lines: lines, fit: fit, center: center, rMax: size.rMax };
+    return { bodies: bodies, lines: lines, fit: clamp(fit, 0.01, 1), center: { x: 0, y: 0, z: 0 }, rMax: size.rMax };
   }
 
   // ------------------------------------------------------------------ the drawing: labels and taps
@@ -775,55 +852,42 @@
     return { lines: lines, w: Math.ceil(widest) + 2, h: lines.length * lineHeight };
   }
 
-  /* Chooses where labels go. candidates come in priority order, each {x, y, r, w, h, always, far}:
-   * the body's center and reach on screen and the label's size. Each label is tried below, above,
-   * after and before its body, then at the four corners; a cast member's label is tried again just
-   * outside that cube's own movies (far, capped so the name stays near). The first place that is inside
-   * the stage, touches no label already placed and no body, and has its own body nearer to it than any
-   * other of its kind, is taken (a name must never read as the cube next door). One that fits nowhere is
-   * not drawn; none is moved onto another or shrunk.
-   * `always` labels (the selection, search matches) may sit over other bodies, never over a label.
-   * bodies: everything on screen, [{x, y, r, shown, kind}]. A candidate's `self` is its own index in that list.
-   * Returns, per candidate, {left, top, side} or null. */
+  /* Chooses where labels go. candidates come in priority order, each {self, x, y, rx, ry, w, h, first, prefer,
+   * folded}: the body's center and how far it reaches on screen across and up, the label's size, and
+   * optionally its size folded onto two lines ({w, h}), used when it has no good place on one. bodies is
+   * everything on screen, [{x, y, rx, ry, kind, shown}]; a candidate's `self` is its own index there.
+   *
+   * A label always touches its own body: it is tried after it, before it, below, above, then at the
+   * four corners (flushPlaces; `prefer` moves one of the eight to the front), LABEL_GAP px from the
+   * body's outline. A place is good when the label is whole inside
+   * the stage and touches no label already placed and no cube. It may lie over a movie that is not its
+   * own; of the good places, the first that lies over none is taken, else the first (a candidate marked
+   * `first` simply takes the first). A label with no good place is not drawn. Nothing is ever moved away from its body, shrunk or cut.
+   * Returns, per candidate, {left, top, side, folded} or null. */
   function placeLabels(candidates, bodies, bounds, limit) {
     var CELL = 4;
     var columns = Math.ceil(bounds.width / CELL), rows = Math.ceil(bounds.height / CELL);
-    var bodyCells = new Uint8Array(columns * rows);
+    var movieCells = new Uint8Array(columns * rows);
     var labelCells = new Uint8Array(columns * rows);
-    function gapTo(place, item, body) {      // from the label's box to a body's edge
-      var dx = Math.max(place.left - body.x, 0, body.x - (place.left + item.w));
-      var dy = Math.max(place.top - body.y, 0, body.y - (place.top + item.h));
-      return Math.hypot(dx, dy) - body.r;
-    }
-    function isNearestToOwn(place, item) {
-      var self = bodies[item.self];
-      if (!self) { return true; }
-      var own = gapTo(place, item, self);
-      for (var at = 0; at < bodies.length; at++) {
-        var other = bodies[at];
-        // Names are bold and titles are not, so a name can only be mistaken for another cube's and a
-        // title for another movie's: only bodies of the label's own kind are weighed.
-        if (at === item.self || !other.shown || other.kind !== self.kind) { continue; }
-        // A name set apart from its cube needs a clear margin over every other cube, or it reads as theirs.
-        if (gapTo(place, item, other) < (place.far ? own * 1.6 + 6 : own + 2)) { return false; }
-      }
-      return true;
-    }
-    bodies.forEach(function (body) {
+    var cubes = [];
+    bodies.forEach(function (body, at) {
       if (!body.shown) { return; }
-      var r = body.r + 1.5;
+      if (body.kind === "p") { cubes.push({ at: at, x: body.x, y: body.y, rx: body.rx, ry: body.ry }); return; }
+      // A movie's own cells stop a pixel short of its edge, so a label flush against it is never refused by it.
+      var r = body.rx - 1;
+      if (!(r > 0)) { return; }
       var c0 = Math.max(0, Math.floor((body.x - r) / CELL)), c1 = Math.min(columns - 1, Math.floor((body.x + r) / CELL));
       var r0 = Math.max(0, Math.floor((body.y - r) / CELL)), r1 = Math.min(rows - 1, Math.floor((body.y + r) / CELL));
       for (var row = r0; row <= r1; row++) {
         for (var column = c0; column <= c1; column++) {
           var cx = (column + 0.5) * CELL - body.x, cy = (row + 0.5) * CELL - body.y;
-          if (cx * cx + cy * cy <= r * r) { bodyCells[row * columns + column] = 1; }
+          if (cx * cx + cy * cy <= r * r) { movieCells[row * columns + column] = 1; }
         }
       }
     });
-    function free(cells, left, top, w, h) {
-      var c0 = Math.floor(left / CELL), c1 = Math.floor((left + w - 0.01) / CELL);
-      var r0 = Math.floor(top / CELL), r1 = Math.floor((top + h - 0.01) / CELL);
+    function free(cells, place, item) {
+      var c0 = Math.floor(place.left / CELL), c1 = Math.floor((place.left + item.w - 0.01) / CELL);
+      var r0 = Math.floor(place.top / CELL), r1 = Math.floor((place.top + item.h - 0.01) / CELL);
       for (var row = r0; row <= r1; row++) {
         for (var column = c0; column <= c1; column++) {
           if (cells[row * columns + column]) { return false; }
@@ -831,42 +895,45 @@
       }
       return true;
     }
-    function fill(left, top, w, h) {
-      var c0 = Math.max(0, Math.floor((left - 2) / CELL)), c1 = Math.min(columns - 1, Math.floor((left + w + 2) / CELL));
-      var r0 = Math.max(0, Math.floor((top - 2) / CELL)), r1 = Math.min(rows - 1, Math.floor((top + h + 2) / CELL));
+    function fill(place, item) {
+      var c0 = Math.max(0, Math.floor((place.left - 2) / CELL)), c1 = Math.min(columns - 1, Math.floor((place.left + item.w + 2) / CELL));
+      var r0 = Math.max(0, Math.floor((place.top - 2) / CELL)), r1 = Math.min(rows - 1, Math.floor((place.top + item.h + 2) / CELL));
       for (var row = r0; row <= r1; row++) {
         for (var column = c0; column <= c1; column++) { labelCells[row * columns + column] = 1; }
       }
     }
+    function onACube(place, item) {
+      return cubes.some(function (cube) {
+        if (cube.at === item.self) { return false; }
+        var dx = Math.max(place.left - cube.x, 0, cube.x - (place.left + item.w)) / cube.rx;
+        var dy = Math.max(place.top - cube.y, 0, cube.y - (place.top + item.h)) / cube.ry;
+        return dx * dx + dy * dy < 1;
+      });
+    }
+    function goodPlaces(item) {
+      var places = flushPlaces(item.x, item.y, item.rx, item.ry, item.w, item.h);
+      // The place the layout kept clear for a name is tried first.
+      if (item.prefer > 0 && item.prefer < places.length) { places.unshift(places.splice(item.prefer, 1)[0]); }
+      return places.filter(function (place) {
+        return place.left >= 2 && place.top >= 2 && place.left + item.w <= bounds.width - 2 && place.top + item.h <= bounds.height - 2 &&
+          free(labelCells, place, item) && !onACube(place, item);
+      });
+    }
     var placed = 0;
     return candidates.map(function (item) {
       if (placed >= limit || !(item.w > 0) || !(item.h > 0)) { return null; }
-      var distances = [item.r + 5];
-      if (item.far > item.r + 12) { distances.push(Math.min(item.far, item.r + FAR_MOST) + 5); }
-      var places = [];
-      distances.forEach(function (away, ring) {
-        var corner = away * 0.71, far = ring > 0;
-        places.push(
-          { side: "below", far: far, left: item.x - item.w / 2, top: item.y + away },
-          { side: "above", far: far, left: item.x - item.w / 2, top: item.y - away - item.h },
-          { side: "after", far: far, left: item.x + away, top: item.y - item.h / 2 },
-          { side: "before", far: far, left: item.x - away - item.w, top: item.y - item.h / 2 },
-          { side: "after", far: far, left: item.x + corner, top: item.y + corner },
-          { side: "before", far: far, left: item.x - corner - item.w, top: item.y + corner },
-          { side: "after", far: far, left: item.x + corner, top: item.y - corner - item.h },
-          { side: "before", far: far, left: item.x - corner - item.w, top: item.y - corner - item.h });
-      });
-      for (var k = 0; k < places.length; k++) {
-        var place = places[k];
-        if (place.left < 2 || place.top < 2 || place.left + item.w > bounds.width - 2 || place.top + item.h > bounds.height - 2) { continue; }
-        if (!free(labelCells, place.left, place.top, item.w, item.h)) { continue; }
-        if (!item.always && !free(bodyCells, place.left, place.top, item.w, item.h)) { continue; }
-        if (!item.always && !isNearestToOwn(place, item)) { continue; }
-        fill(place.left, place.top, item.w, item.h);
-        placed += 1;
-        return { left: Math.round(place.left), top: Math.round(place.top), side: place.side };
+      var shape = item, good = goodPlaces(item);
+      if (!good.length && item.folded) {
+        // No room for it on one line: the same words on two lines, tried in the same eight places.
+        shape = { self: item.self, x: item.x, y: item.y, rx: item.rx, ry: item.ry, w: item.folded.w, h: item.folded.h };
+        good = goodPlaces(shape);
       }
-      return null;
+      if (!good.length) { return null; }
+      // A name takes the first good place (the layout kept one clear for it); a title prefers one over no movie.
+      var place = item.first ? good[0] : (good.filter(function (candidate) { return free(movieCells, candidate, shape); })[0] || good[0]);
+      fill(place, shape);
+      placed += 1;
+      return { left: Math.round(place.left * 2) / 2, top: Math.round(place.top * 2) / 2, side: place.side, folded: shape !== item };
     });
   }
 
@@ -892,11 +959,11 @@
     fold: fold, number: number, buildModel: buildModel, tally: tally, ranked: ranked, sharedMovies: sharedMovies,
     matches: matches, titleMatches: titleMatches,
     drawingSet: drawingSet, ringOrder: ringOrder, withinCaps: withinCaps, sizesFor: sizesFor, movieRadius: movieRadius,
-    reach: reach, project: project, resetView: resetView, hiddenBodies: hiddenBodies, layoutScene: layoutScene,
-    labelBox: labelBox, placeLabels: placeLabels, pickBody: pickBody, clamp: clamp,
+    reach: reach, project: project, cubeExtent: cubeExtent, resetView: resetView, hiddenBodies: hiddenBodies, layoutScene: layoutScene,
+    labelBox: labelBox, flushPlaces: flushPlaces, placeFacing: placeFacing, placeLabels: placeLabels, pickBody: pickBody, clamp: clamp,
     REGULAR_MIN_EPISODES: REGULAR_MIN_EPISODES, GUEST_ROWS: GUEST_ROWS, MOVIE_ROWS: MOVIE_ROWS,
     EPISODE_STEPS: EPISODE_STEPS, BATCH: BATCH, MAX_BODIES: MAX_BODIES, MAX_LINES: MAX_LINES, MAX_LABELS: MAX_LABELS,
-    CUBE: CUBE, SMALL: SMALL, MARGIN: MARGIN, RESET_TILT: RESET_TILT, PICK_REACH: PICK_REACH
+    CUBE: CUBE, CUBE_TURN: CUBE_TURN, LABEL_GAP: LABEL_GAP, SMALL: SMALL, MARGIN: MARGIN, RESET_TILT: RESET_TILT, PICK_REACH: PICK_REACH
   };
   if (typeof module === "object" && module.exports) {
     module.exports = api;

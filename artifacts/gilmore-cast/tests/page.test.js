@@ -94,6 +94,43 @@ const body = async (page, key) => (await inspect(page)).bodies.find((b) => b.key
 /* The id of the one cast member with this actor's name, as the data file has it. */
 const idOf = (page, actor) => page.evaluate((name) => window.GILMORE_CAST.people.filter((p) => p.name === name)[0].id, actor);
 const movieId = (page, title) => page.evaluate((name) => window.GILMORE_CAST.movies.filter((m) => m.title === name)[0].id, title);
+/* Label geometry from what the stage reports: how far a label's box is from a body's outline (negative: over it). */
+const boxGap = (label, body) => {
+  const dx = Math.max(label.left - body.x, 0, body.x - (label.left + label.w)) / body.rx;
+  const dy = Math.max(label.top - body.y, 0, body.y - (label.top + label.h)) / body.ry;
+  const scaled = Math.hypot(dx, dy);
+  if (scaled < 1) { return -1; }
+  // Along the line from the body's center to the nearest point of the box: the part of it outside the outline.
+  const px = Math.max(label.left, Math.min(body.x, label.left + label.w)) - body.x, py = Math.max(label.top, Math.min(body.y, label.top + label.h)) - body.y;
+  return Math.hypot(px, py) * (1 - 1 / scaled);
+};
+/* Checks the label rules on what is on screen now; returns the counts. */
+function checkLabels(now, where) {
+  const byKey = new Map(now.bodies.map((b) => [b.key, b]));
+  const cubes = now.bodies.filter((b) => b.kind === "p");
+  now.labels.forEach((label, i) => {
+    const own = byKey.get(label.key);
+    const gap = boxGap(label, own);
+    assert.ok(gap >= 0 && gap <= 4, where + ": the label of " + label.key + " is " + gap.toFixed(1) + " px from its body");
+    for (const cube of cubes) {
+      if (cube !== own) { assert.ok(boxGap(label, cube) >= 0, where + ": the label of " + label.key + " lies over the cube " + cube.key); }
+    }
+    now.labels.forEach((other, j) => {
+      if (i < j) {
+        assert.ok(label.left + label.w <= other.left || other.left + other.w <= label.left || label.top + label.h <= other.top || other.top + other.h <= label.top,
+          where + ": the labels of " + label.key + " and " + other.key + " overlap");
+      }
+    });
+  });
+  const labelled = new Set(now.labels.map((label) => label.key));
+  return { named: cubes.filter((b) => labelled.has(b.key)).length, cubes: cubes.length,
+    titled: now.bodies.filter((b) => b.kind === "m" && !b.hollow && labelled.has(b.key)).length,
+    movies: now.bodies.filter((b) => b.kind === "m" && !b.hollow).length };
+}
+/* Bodies with less than a 4 px sliver showing past a nearer one. */
+const hiddenNow = (now) => now.bodies.filter((b) => now.bodies.some((other) => other !== b && other.depth > b.depth &&
+  Math.hypot(b.x - other.x, b.y - other.y) + Math.max(b.rx, b.ry) - Math.max(other.rx, other.ry) < 4)).length;
+
 async function tapBody(page, key) {
   await page.locator("#stage-view").scrollIntoViewIfNeeded();
   const at = await body(page, key);
@@ -184,7 +221,7 @@ test("first screen at 390 x 844: title, both pickers, the status and summary, th
   const short = await ready(t, { size: { width: 390, height: 500 } });
   assert.equal(await short.locator("#stage").evaluate((n) => Math.round(n.getBoundingClientRect().height)), 300, "never under 300 px");
   const desk = await ready(t, { size: DESK });
-  assert.equal(await desk.locator("#stage").evaluate((n) => Math.round(n.getBoundingClientRect().height)), 560);
+  assert.equal(await desk.locator("#stage").evaluate((n) => Math.round(n.getBoundingClientRect().height)), 640);
 });
 
 test("the box office picker: six options, $100 million by default, state in the address, no history entries", async (t) => {
@@ -686,15 +723,21 @@ test("markup in the data is shown as text, never run", async (t) => {
   assert.equal(await count(page, "#app img, #app script, #app [onerror]"), 0);
   assert.match(await text(page, "#regular-rows .other-name"), /^<img src=x onerror=/);
   assert.match(await page.locator("#shared-list .person-link").first().getAttribute("aria-label"), /, go to their hits$/);
-  // The drawing's labels, the picker and the details carry the same strings as text too.
-  const first = (await inspect(page)).bodies.filter((b) => b.kind === "m")[0];
-  await tapBody(page, first.key);
-  assert.match(await text(page, "#details-body .card-name"), /^<img src=x onerror=/);
-  assert.ok((await page.locator("#stage-labels .label").allInnerTexts()).some((label) => /<img/.test(label)));
+  // The picker and the details carry the same strings as text too.
+  await page.locator("#go-to").selectOption({ index: 1 });
+  assert.match(await text(page, "#details-body .card-line"), /^<img src=x onerror=/);
+  assert.match(await text(page, "#details-body .card-list .text-button"), /^<img src=x onerror=/);
   assert.ok(await count(page, "#go-to option") > 1);
   assert.equal(await count(page, "#app img, #app script, #app [onerror], #app [class*='<'], #app [id*='<']"), 0);
   assert.equal(await page.title(), "Where the Gilmore Girls cast went");
   assert.deepEqual(page.messages, []);
+
+  // And the drawing's labels: a title that is markup shows as its letters, and makes no element.
+  const marked = await ready(t, { size: DESK, replace: { "data/cast.js": (body) => body.replace(/"title":"[^"]*"/g, '"title":"\\u003cb\\u003ebold\\u003c/b\\u003e \\u003ci\\u003e"') } });
+  const labels = await marked.locator("#stage-labels .label").allInnerTexts();
+  assert.ok(labels.filter((label) => /^<b>bold<\/b>\s<i>, \d{4}$/.test(label)).length > 5, labels.slice(0, 3).join(" | "));
+  assert.equal(await count(marked, "#stage-labels b, #stage-labels i, #stage-labels :not(div):not(span)"), 0);
+  assert.deepEqual(marked.messages, []);
 });
 
 test("footer: the source line, the scope sentences, the required notice, the pull date, one small logo", async (t) => {
@@ -733,8 +776,13 @@ test("desktop: content capped near 720 px and centered; same order as the phone"
     .map((n) => ({ name: n.id || n.textContent.slice(0, 20), top: n.getBoundingClientRect().top + window.scrollY }))
     .sort((a, b) => a.top - b.top).map((x) => x.name));
   assert.deepEqual(await order(page), await order(await ready(t)));
-  // The stage is as wide as the column and 560 px tall.
-  assert.deepEqual(await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return [r.width, r.height]; }), [688, 560]);
+  // On a wide screen the stage is 880 by 640 px, wider than the column of text and centered on it.
+  assert.deepEqual(await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return [r.width, r.height, r.left + r.width / 2]; }), [880, 640, 640]);
+  for (const width of [900, 959, 960, 1000]) {
+    const narrow = await ready(t, { size: { width, height: 800 } });
+    assert.equal(await noSideScroll(narrow), true, width + " px");
+    assert.equal(await narrow.locator("#stage").evaluate((n) => n.getBoundingClientRect().width), width < 960 ? 688 : 880, width + " px");
+  }
 });
 
 test("keyboard: every control is reachable, shows a focus ring, and a row opens with Enter", async (t) => {
@@ -797,6 +845,7 @@ test("the drawing appears: cast members and movies in an orthographic view, with
     assert.equal(await text(page, "#draw-summary"), `A drawing of ${data.people} cast members and ${data.movies} movies, with a line from each movie to every cast member in it. ${data.shared} movies have two or more cast members. The lists have the same information.`);
     assert.equal(await text(page, "#draw-extra"), `${data.regulars - data.people} cast members have no movie at this setting.`);
     // Every body is inside the stage with the 16 px margin, and every label is whole, inside it, and clear of the others.
+    checkLabels(now, size.width + " px");
     const edge = await page.locator("#stage-view").boundingBox();
     for (const b of now.bodies) {
       assert.ok(b.x >= 16 && b.y >= 16 && b.x <= edge.width - 16 && b.y <= edge.height - 16, b.key + " at " + b.x + "," + b.y);
@@ -821,10 +870,13 @@ test("the drawing appears: cast members and movies in an orthographic view, with
 });
 
 test("the drawing is the same on every load", async (t) => {
-  const first = await inspect(await ready(t));
-  const second = await inspect(await ready(t));
-  assert.deepEqual(second.bodies, first.bodies);
-  assert.ok(first.bodies.length > 50);
+  for (const size of [PHONE, DESK]) {
+    const first = await inspect(await ready(t, { size }));
+    const second = await inspect(await ready(t, { size }));
+    assert.deepEqual(second.bodies, first.bodies);
+    assert.deepEqual(second.labels, first.labels, "the labels too");
+    assert.ok(first.bodies.length > 50);
+  }
 });
 
 test("what assistive technology gets: a named group with the summary as its description; the picture itself is hidden", async (t) => {
@@ -966,6 +1018,99 @@ test("a tap selects the body under it and fills the details; the view does not m
   assert.deepEqual(page.messages, []);
 });
 
+const HERS_ON_STAGE_ZOOMED = 9;           // of her 14, on the stage after three presses of Zoom in on her
+const SOOKIE_TITLED_WHEN_SELECTED = 14;   // of her 14 movies, at the starting view at 1280 px with her selected
+const TITLES_AT_1280 = 47;      // movie titles on screen at the starting view at 1280 px, as built; half of the 75 drawn is 38
+
+test("names and titles at the starting view: every cast member named at 390 and 1280 px; over half the movies titled at 1280 px", async (t) => {
+  for (const size of [PHONE, DESK]) {
+    const page = await ready(t, { size });
+    if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+    const now = await inspect(page);
+    const counts = checkLabels(now, size.width + " px");
+    assert.deepEqual([counts.named, counts.cubes], [26, 26], "every cast member is named at " + size.width + " px");
+    assert.equal(counts.movies, 75);
+    if (size === DESK) {
+      assert.ok(counts.titled >= TITLES_AT_1280 && counts.titled >= 38, counts.titled + " of 75 movies titled at 1280 px");
+      assert.equal(now.zoom === 1 && now.scale === 1, true, "at full size");
+    } else {
+      assert.ok(counts.titled >= 1, counts.titled + " of 75 movies titled at 390 px");
+    }
+    assert.equal(hiddenNow(now), 0, "no body starts out hidden at " + size.width + " px");
+    // Names are bold, titles are not, and both carry an outline in the surface color so they read over a movie.
+    const look = await page.locator("#stage-labels .label").evaluateAll((nodes) => nodes.map((n) => {
+      const style = getComputedStyle(n);
+      return [style.fontWeight, style.webkitTextStrokeWidth, style.paintOrder, style.fontSize];
+    }));
+    assert.equal(look.filter(([weight]) => weight === "700").length, 26);
+    assert.ok(look.every(([, stroke, order, font]) => stroke === "3px" && /^stroke/.test(order) && font === "14px"));
+    assert.deepEqual(page.messages, []);
+  }
+});
+
+test("selecting a cast member titles their movies first; zoomed in on them, every one is titled", async (t) => {
+  const page = await ready(t, { size: DESK });
+  if (!(await firstPull(page))) { t.skip("data was refreshed"); return; }
+  const sookie = await idOf(page, "Melissa McCarthy");
+  const hers = await page.evaluate((id) => window.GILMORE_CAST.movies.filter((m) => m.revenue >= 1e8 && m.cast.some(([who]) => who === id)).map((m) => "m" + m.id), sookie);
+  assert.equal(hers.length, 14);
+  await page.locator("#go-to").selectOption(String(sookie));
+  await page.locator("#reset-view").click();
+  const selected = await settled(page);
+  checkLabels(selected, "Sookie selected");
+  const titledWhenSelected = selected.labels.filter((label) => hers.includes(label.key)).length;
+  assert.equal(titledWhenSelected, SOOKIE_TITLED_WHEN_SELECTED, titledWhenSelected + " of her 14 movies titled at the starting view with her selected");
+  assert.ok(selected.labels.some((label) => label.key === "p" + sookie));
+
+  // Zoomed 3.4 times on her (three presses), selected or not, every one of her movies on the stage is
+  // titled: labels are placed again after every change of view.
+  await page.locator("#go-to").selectOption(String(sookie));
+  for (let i = 0; i < 3; i++) { await page.locator("#zoom-in").click(); }
+  const near = await settled(page);
+  assert.equal(near.zoom, 3.375);
+  checkLabels(near, "zoomed in, selected");
+  const edge = await page.locator("#stage-view").boundingBox();
+  const onStage = (now) => hers.filter((key) => { const b = now.bodies.find((x) => x.key === key); return b.x >= 0 && b.y >= 0 && b.x <= edge.width && b.y <= edge.height; });
+  assert.ok(onStage(near).length >= HERS_ON_STAGE_ZOOMED, onStage(near).length + " of her 14 movies are on the stage at this zoom");
+  assert.deepEqual(onStage(near).filter((key) => !near.labels.some((label) => label.key === key)), [], "all of her movies on the stage are titled when zoomed in");
+  await page.locator("#close-details").click();
+  const plain = await settled(page);
+  assert.equal(plain.zoom, 3.375, "closing the details keeps the view");
+  checkLabels(plain, "zoomed in, nothing selected");
+  assert.deepEqual(onStage(plain).filter((key) => !plain.labels.some((label) => label.key === key)), [], "and with nothing selected");
+  const before = plain.labels.length;
+  await page.locator("#zoom-out").click();
+  assert.notDeepEqual((await settled(page)).labels, plain.labels, "labels are placed again when the view changes");
+  assert.ok(before > 0);
+  assert.deepEqual(page.messages, []);
+});
+
+test("a label is part of its body: a tap on a name or a title selects what it names", async (t) => {
+  for (const size of [PHONE, DESK]) {
+    const page = await ready(t, { size });
+    const now = await inspect(page);
+    const tapLabel = async (label) => {
+      await page.locator("#stage-view").scrollIntoViewIfNeeded();
+      const at = await page.locator("#stage-view").boundingBox();
+      await page.mouse.click(at.x + label.left + label.w / 2, at.y + label.top + label.h / 2);
+      return settled(page);
+    };
+    const name = now.labels.find((label) => label.key.startsWith("p"));
+    const view = await tapLabel(name);
+    assert.equal(new URL(page.url()).hash, "#" + name.key, "a tap on a name selects that cast member");
+    assert.deepEqual([view.turn, view.tilt, view.zoom], [now.turn, now.tilt, now.zoom], "and does not move the view");
+    assert.equal(await page.locator("#close-details").isVisible(), true);
+    await page.locator("#close-details").click();
+    const again = await settled(page);
+    const title = again.labels.find((label) => label.key.startsWith("m"));
+    await tapLabel(title);
+    assert.equal(new URL(page.url()).hash, "#" + title.key, "a tap on a title selects that movie");
+    // The labels take no pointer events of their own, so a drag that starts on one still turns the drawing.
+    assert.equal(await page.locator("#stage-labels").evaluate((n) => getComputedStyle(n).pointerEvents), "none");
+    assert.deepEqual(page.messages, []);
+  }
+});
+
 test("the episode picker changes who is drawn, not the lists; both settings live in the address", async (t) => {
   const page = await ready(t);
   assert.equal(await text(page, 'label[for="eps"]'), "Cast members with at least");
@@ -1073,10 +1218,13 @@ test("the drag switch: off, a finger scrolls the page over the drawing; on, it t
   const turned = await swipe(box.y + box.height / 2, box.y + box.height / 2 - 120, box.x + 150);
   assert.equal(await page.evaluate(() => window.scrollY), 0, "the page stayed");
   assert.ok(Math.abs(turned.turn) > 5 && turned.tilt !== start.tilt, "the drawing turned to " + turned.turn + ", tilt " + turned.tilt);
-  // A drag that starts outside the stage still scrolls the page.
+  // A drag that starts outside the stage still scrolls the page (the buttons are brought onto the screen first).
+  await page.evaluate(() => window.scrollTo(0, 160));
+  await page.waitForTimeout(150);
   const below = await page.locator("#zoom-out").boundingBox();
-  await swipe(below.y + 10, below.y - 250, below.x + 20);
-  assert.ok(await page.evaluate(() => window.scrollY) > 100, "the page scrolls from the buttons");
+  assert.ok(below.y + 30 < PHONE.height, "the button is on the screen");
+  await swipe(below.y + 20, below.y - 230, below.x + 20);
+  assert.ok(await page.evaluate(() => window.scrollY) > 260, "the page scrolls from the buttons");
   await page.evaluate(() => window.scrollTo(0, 0));
 
   // A tap still selects with the switch off or on, and Escape (with nothing selected) turns the switch off.

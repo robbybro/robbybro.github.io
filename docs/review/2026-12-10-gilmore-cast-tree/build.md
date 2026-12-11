@@ -249,3 +249,82 @@ Also tried: blue and orange (light: orange 2.88:1 on white, a warning; dark pass
 | `docs/review/README.md` line for this run, and the captures | The lead's |
 | The three.js download when the data has expired or failed to load | The module is still fetched (about 2.1 MB before compression) and then does nothing |
 | `window.GilmoreCastPage.inspect()` | A read-only hook for the tests and the capture script: what is on screen now (positions, radii, labels, frame count, camera kind). Nothing about the device |
+
+## Live check (added after the commit; this section is not in commit `ab4824c`)
+
+| Item | Result |
+|---|---|
+| Commit | `ab4824cb2a2cebb75f1d9366b6e674c4da0f4708`, committed 5:59pm Pacific on 2026-12-10; `origin/main` matched it by 6:01pm (the `git-push` job; no push by hand) |
+| Live | `https://robbybro.com/artifacts/gilmore-cast/` served the new `index.html` at 6:01pm |
+| Served files | `index.html`, `stage.js`, `logic.js`, `app.js`, `style.css`, `vendor/three/three.module.js`, `three.core.js`, `OrbitControls.js`, `LICENSE`: HTTP 200 each, and each one's sha256 equals the committed file's. The three vendored script hashes equal the README table |
+| Integrity value | The drawing started on the live page, so the browser accepted `stage.js` against the value in `index.html` |
+| Capture run | `tests/capture.js https://robbybro.com/artifacts/gilmore-cast/ docs/review/2026-12-10-gilmore-cast-tree/captures`: 56 stills and `evidence.json`, taken 2026-12-11T02:02Z, Chromium 149.0.7827.55 with hardware WebGL. Not committed |
+| Console and requests | 0 console messages on every page of the run except the one line three.js logs when the script forces a context loss; the only host asked was `robbybro.com` |
+| Starting view, 390 px | 26 cast members drawn, 6 named; 75 movies drawn, 4 titles shown; 80 lines |
+| Starting view, 1280 px | 26 cast members drawn, 18 named; 75 movies drawn, 18 titles shown (24%); 80 lines. Sookie St. James and Kirk Gleason, the two with the most movies, are among the 8 not named: their own movies leave no clear place beside their cubes |
+| Same picture after a reload | Identical body list and identical pixels, both widths |
+| Idle frames | 0 in 5 seconds, both widths |
+| Phone, switch off | `touch-action: auto`; a finger drag over the stage scrolled the page 185 px and did not turn the drawing |
+| Phone, switch on | `touch-action: none`, 3 px outline; a finger drag turned the drawing and the page stayed at 0; a drag from the buttons scrolled the page |
+| 390 × 667 | 250 px of the stage on the first screen (300 asked) |
+
+## Label fix pass (2026-12-10, after the first build; lead rulings L1 to L6, `lead.resolutions.md` row 13)
+
+The lead looked at the two share stills and ruled that names and titles come before UX 4.1's "hidden, not shifted". This pass changes how labels are placed and how the drawing is laid out. Where it differs from the tables above, this section is the current state. Its commit hash and live numbers are in the hand-back; the numbers below are a local run of `tests/capture.js`.
+
+| Width | Starting zoom | Cast members drawn | Named | Movies drawn | Titles shown | With Sookie St. James selected: her 14 movies titled |
+|---|---|---|---|---|---|---|
+| 390 px | 0.45 of full size | 26 | 26 | 75 | 2 | 3 |
+| 1280 px | full size | 26 | 26 | 75 | 47 (63%) | 14 |
+
+| Ruling | Status | What was built, and the evidence |
+|---|---|---|
+| L1 every cast member named at both widths | Met | 26 of 26 at 390 and 1280 px (browser test "names and titles at the starting view"; logic test "every cast member's name has its place"). The layout keeps a place for each name: when it packs the stage it gives each cube one of the eight flush places that is on no other cube and no other name, and the label placer takes that place first. Order: selection and neighbours, search matches, cast members by hits, movies by box office |
+| L1 a label may lie over a movie; halo | Met | A label avoids other labels and cubes only. Each letter has a 3 px outline in the surface color (`-webkit-text-stroke` with `paint-order: stroke fill`) and the soft shadow stays as the fallback. Movies are walked out from under names where a clear place exists |
+| L2 at least half the titles at 1280 px | Met | 47 of 75. The browser test asserts 47 or more |
+| L2 titles at 390 px | Reported | 2 of 75. The 26 names take the stage |
+| L2 selected: all that person's movies titled | Met at 1280 px, Not met at 390 px | 1280 px: 14 of 14 for Sookie St. James (browser test). 390 px: 3 of 14 |
+| L3 room so siblings do not hide each other | Met | A cube's movies stand further out the more of them there are and the bigger they are (ring radius squared is twice the room they take; six more px per movie where the stage has room at full size). Each cast member's movies stay inside a disc that no other's overlaps at the starting view, and two who share movies keep the room those movies need between them. 0 bodies hidden at the default at both widths (browser test, measured on screen). Stage at 1280 px: 880 by 640 px, centered on the 720 px column, from 960 px of screen width up. At 390 px the stage height is unchanged |
+| L4 labels placed again after every view change | Met at 1280 px, Not met at 390 px | Placement runs in the one on-demand frame; no loop. 1280 px, three presses of Zoom in on Sookie St. James: 11 of her 14 movies are on the stage and all 11 are titled, selected or not (browser test). 390 px: all 14 are on the stage; 9 are titled with her selected, 5 with nothing selected |
+| L5 a tap on a label selects its body | Changed | Built as a hit test in the stage's one click handler against the label boxes, not as pointer events on the label elements: the label layer still takes no pointer events, so a drag that starts on a label turns the drawing and a finger on a label scrolls the page as before. The result is the lead's: a tap or click on a name or a title selects what it names (browser test, both widths). `textContent` only |
+| L6 a label touches its own body | Met | Flush places only, 2 px from the body's outline. Measured on screen: the farthest label is 2.3 px from its body; 0 lie over a cube; 0 overlap another label (browser tests at both widths, the starting view, selected, zoomed) |
+
+### What changed in the code
+
+| Area | Change |
+|---|---|
+| Layout (`logic.js`) | The spiral over a shell is gone. Cast members are packed outward from the middle of the stage as it looks at the starting view, in the same order as before (sharers first and adjacent, then by hits), each a disc sized to its own movies, discs never overlapping, with the name's place kept clear; in depth they sit on a dome, the middle nearest the reader. The starting zoom is the largest, in steps of a twentieth, at which this fits. Later groups ("Show more") go outside and move nothing already placed |
+| Starting zoom on a phone | 0.45 of full size at the default settings, so the largest movie is about 22 px across at the starting view, not 48, and cubes are 9 px. This is what naming 26 cast members on a 356 by 355 px stage costs. The size key follows the starting zoom. UX 2.2's "24 px at the Reset view at 390 px" is Changed by this ruling |
+| Label placement (`logic.js`) | Eight flush places; avoids labels and cubes; may cover a movie not its own, preferring a place over none; a title first tries the side facing away from its cube; a title with no place on one line is tried on two lines of about equal length. The rule that a label's own body must be the nearest of its kind, and the places set apart from the body, are removed |
+| Stage (`stage.js`) | The cube's outline on screen is computed for the current view so labels sit flush against it; label boxes are kept for the tap test; `inspect()` also reports label boxes, each body's on-screen extent and depth |
+| Styles | Stage 880 by 640 px from 960 px of screen width; label outline |
+| Time to lay out | At most 67 ms across all 30 setting pairs at both stage sizes in node on this machine; 8 ms at the default. Each "Show more" lays everything out again: about 70 ms with three groups, 190 ms with five, and about 1.3 s with all thirteen groups (494 cast members at $25 million and 1 episode). Not measured on a phone |
+
+### Departures from the rulings as written
+
+| # | What | Why |
+|---|---|---|
+| F1 | L1's fixed order of the eight places is kept as the default, but two labels try another place first: a cast member's name tries the place the layout kept for it, and a title tries the side facing away from its cube | Without the first, 26 names do not fit on a phone; with the second, 47 titles fit at 1280 px where 40 did, and Sookie St. James's 14 are all titled when she is selected (11 before) |
+| F2 | L5 by hit test, not pointer events on the labels | Above |
+| F3 | L4's test at 1280 px counts her movies that are on the stage at that zoom (11 of 14) | The wider ring that makes room for her titles puts three of her movies outside a 3.4 times view |
+| F4 | A label over a movie that is its own cube's (a name over that cast member's own movie) is allowed when the movie cannot be moved clear | L1 speaks of spheres "not its own body"; a name's own body is the cube |
+
+### Tests (final run of this pass)
+
+| Suite | Result |
+|---|---|
+| Script | 61 ran, 61 passed |
+| Logic, vendored files, sources | 46 ran, 46 passed (43 before) |
+| Browser, Chromium 149 with the GPU on | 48 ran, 48 passed (45 before). One step of "the drag switch" failed once in a full run before it was changed: it began a touch drag on a button that was below the fold. It now scrolls the button onto the screen first; 6 of 6 passes after |
+| Capture script, local | 60 stills and `evidence.json`; 0 console messages |
+
+New or rewritten tests: logic "labels: wrapped by words…", "every cast member's name has its place…", "a cube's outline on screen…", "at the default, no body starts out hidden…"; browser "names and titles at the starting view…" (L1, L2, L6), "selecting a cast member titles their movies first; zoomed in…" (L2, L4), "a label is part of its body…" (L5). Seven deliberate breaks on a scratch copy each failed a named test: labels 8 px from their body (logic and browser), a label allowed over a cube, no room kept for names, a tap on a label ignored, labels placed once instead of on each frame, the selection's movies not titled first.
+
+### Not verified in this pass
+
+| What | Status |
+|---|---|
+| Label outline (`paint-order` with `-webkit-text-stroke` on page text) in iOS Safari and Firefox | Not run; the soft shadow is the fallback |
+| Same picture across devices | Name sizes come from the device's own font, so the packing can differ between devices; on one device it is the same on every load (tested) |
+| Layout time on a phone | Not measured |
+| Bodies hidden at settings other than the default | Not re-counted after this pass |

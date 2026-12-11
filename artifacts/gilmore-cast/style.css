@@ -138,7 +138,9 @@ a { color: var(--accent); }
 }
 .stage-note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 
-/* Labels are text over the canvas: 14 px at every zoom, with a halo in the surface color so a line under them never cuts a letter. */
+/* Labels are text over the canvas: 14 px at every zoom. A label may lie over a line or a movie, so each
+   letter carries an outline in the surface color (drawn under the letter), with a soft halo behind it
+   for browsers that do not outline page text. */
 .label {
   position: absolute;
   left: 0;
@@ -147,6 +149,8 @@ a { color: var(--accent); }
   font-size: 14px;
   line-height: 18px;
   text-align: center;
+  -webkit-text-stroke: 3px var(--surface);
+  paint-order: stroke fill;
   text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface);
 }
 .label span { display: block; white-space: nowrap; }
@@ -346,7 +350,11 @@ footer p { margin-bottom: 6px; }
 @media (min-width: 900px) {
   h1 { font-size: 2rem; }
   main { padding-top: 32px; }
-  .stage { height: 560px; }
+  .stage { height: 640px; }
+}
+/* On a wide screen the stage is wider than the column of text, centered on it, so more titles have room. */
+@media (min-width: 960px) {
+  .stage { width: 880px; margin-left: calc((100% - 880px) / 2); }
 }
 
 @media (prefers-reduced-motion: reduce) {

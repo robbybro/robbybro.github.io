@@ -93,6 +93,31 @@ const counts = (now) => ({
   movieTitlesLabelled: now.bodies.filter((b) => b.kind === "m" && !b.hollow && b.labelled).length,
   lines: now.lines, turn: now.turn, tilt: now.tilt, zoom: now.zoom,
 });
+/* The label rules, measured on what is on screen: the farthest any label sits from its own body's
+ * outline, how many lie over a cube that is not theirs, how many overlap another label, and how many
+ * bodies show less than a 4 px sliver past a nearer one. */
+function labelRules(now) {
+  const byKey = new Map(now.bodies.map((b) => [b.key, b]));
+  const cubes = now.bodies.filter((b) => b.kind === "p");
+  const gap = (label, body) => {
+    const dx = Math.max(label.left - body.x, 0, body.x - (label.left + label.w)) / body.rx;
+    const dy = Math.max(label.top - body.y, 0, body.y - (label.top + label.h)) / body.ry;
+    const scaled = Math.hypot(dx, dy);
+    if (scaled < 1) { return -1; }
+    const px = Math.max(label.left, Math.min(body.x, label.left + label.w)) - body.x, py = Math.max(label.top, Math.min(body.y, label.top + label.h)) - body.y;
+    return Math.hypot(px, py) * (1 - 1 / scaled);
+  };
+  let farthest = 0, onCubes = 0, overlaps = 0;
+  now.labels.forEach((label, i) => {
+    const own = byKey.get(label.key);
+    farthest = Math.max(farthest, gap(label, own));
+    onCubes += cubes.filter((cube) => cube !== own && gap(label, cube) < 0).length;
+    overlaps += now.labels.filter((other, j) => i < j && !(label.left + label.w <= other.left || other.left + other.w <= label.left || label.top + label.h <= other.top || other.top + other.h <= label.top)).length;
+  });
+  const hidden = now.bodies.filter((b) => now.bodies.some((other) => other !== b && other.depth > b.depth &&
+    Math.hypot(b.x - other.x, b.y - other.y) + Math.max(b.rx, b.ry) - Math.max(other.rx, other.ry) < 4)).length;
+  return { labels: now.labels.length, farthestFromOwnBodyPx: Math.round(farthest * 10) / 10, lyingOverACube: onCubes, overlappingAnotherLabel: overlaps, bodiesHidden: hidden };
+}
 const idOf = (page, actor) => page.evaluate((name) => String(window.GILMORE_CAST.people.filter((p) => p.name === name)[0].id), actor);
 async function tapBody(page, key) {
   await page.locator("#stage-view").scrollIntoViewIfNeeded();
@@ -121,6 +146,7 @@ async function tapBody(page, key) {
     // 1. The starting view, twice with a fresh load between: the layout is the same every time.
     let page = await open(browser, size);
     const first = await settled(page);
+    const firstPixels = await page.locator("#stage canvas").screenshot();
     await still(page, `01-reset-${w}-a`, "Starting view (turn 0, tilt 20 degrees, zoom 1), stage only", "#stage");
     await page.reload();
     await page.waitForSelector("#app:not([hidden])");
@@ -128,8 +154,12 @@ async function tapBody(page, key) {
     const second = await settled(page);
     await still(page, `01-reset-${w}-b`, "The same after a reload", "#stage");
     evidence[w].reset = counts(first);
+    evidence[w].resetLabelRules = labelRules(first);
+    evidence[w].startingZoom = first.scale;
     evidence[w].sameBodiesAfterReload = JSON.stringify(first.bodies) === JSON.stringify(second.bodies);
-    evidence[w].samePixelsAfterReload = fs.readFileSync(path.join(OUT, `01-reset-${w}-a.png`)).equals(fs.readFileSync(path.join(OUT, `01-reset-${w}-b.png`)));
+    // The drawing itself, pixel for pixel (the canvas; the frame's border is not part of the comparison).
+    evidence[w].samePixelsAfterReload = firstPixels.equals(await page.locator("#stage canvas").screenshot());
+    evidence[w].sameLabelsAfterReload = JSON.stringify(first.labels) === JSON.stringify(second.labels);
     evidence[w].camera = first.camera;
     evidence[w].stageBox = await page.locator("#stage").evaluate((n) => { const r = n.getBoundingClientRect(); return { top: r.top, height: r.height, width: r.width }; });
     evidence[w].firstScreen = await page.evaluate(() => Object.fromEntries(["h1", "#bar", "#eps", "#draw-status", ".summary", "#stage", "#drag-switch", "#zoom-in", "#turn-left"]
@@ -178,6 +208,23 @@ async function tapBody(page, key) {
     evidence[w].zoomOut = counts(await press(page, "zoom-out", 2));
     await still(page, `05-zoom-out-${w}`, "Zoom out to the limit (half the starting view)", "#stage");
     evidence[w].limits = await page.evaluate(() => Object.fromEntries(["zoom-in", "zoom-out", "tilt-up", "tilt-down"].map((id) => [id, document.getElementById(id).getAttribute("aria-disabled")])));
+    await press(page, "reset-view");
+
+    // Sookie St. James, who has the most movies: selected (her titles are placed first), then zoomed in on her.
+    const sookie = await idOf(page, "Melissa McCarthy");
+    const hers = await page.evaluate((id) => window.GILMORE_CAST.movies.filter((m) => m.revenue >= 1e8 && m.cast.some(([who]) => String(who) === id)).map((m) => "m" + m.id), sookie);
+    const titled = (now) => hers.filter((key) => now.labels.some((label) => label.key === key)).length;
+    const stageNow = await page.locator("#stage-view").boundingBox();
+    const inView = (now) => hers.filter((key) => { const b = now.bodies.find((x) => x.key === key); return b.x >= 0 && b.y >= 0 && b.x <= stageNow.width && b.y <= stageNow.height; }).length;
+    await page.locator("#go-to").selectOption(sookie);
+    const picked = await press(page, "reset-view");
+    evidence[w].sookieSelected = { herMovies: hers.length, titled: titled(picked), rules: labelRules(picked) };
+    await still(page, `07-sookie-selected-${w}`, "Sookie St. James selected at the starting view: her movies are titled first", "#drawing");
+    await page.locator("#go-to").selectOption(sookie);
+    await page.locator("#close-details").click();
+    const close = await press(page, "zoom-in", 3);
+    evidence[w].sookieZoomedIn = { zoom: close.zoom, herMoviesOnStage: inView(close), titled: titled(close), rules: labelRules(close) };
+    await still(page, `04-zoom-in-sookie-${w}`, "Sookie St. James brought to the middle with the picker, nothing selected, three presses of Zoom in (3.4 times)", "#stage");
     await press(page, "reset-view");
 
     // 4. Zoomed in on Kirk Gleason and the movies he shares (the picker brings him to the middle).
@@ -262,8 +309,10 @@ async function tapBody(page, key) {
   await still(page, "06-first-screen-390-switch-on", "First screen at 390 x 844, the drag switch on (outline, hint line)");
   box = await page.locator("#stage").boundingBox();
   evidence.phone.switchOn.fingerDragOnStage = await swipe(box.x + 150, box.y + box.height / 2, box.y + box.height / 2 - 120);
+  await page.evaluate(() => window.scrollTo(0, 160));       // bring the buttons onto the screen
+  await page.waitForTimeout(150);
   const below = await page.locator("#zoom-out").boundingBox();
-  evidence.phone.switchOn.fingerDragFromButtons = await swipe(below.x + 20, below.y + 10, below.y - 250);
+  evidence.phone.switchOn.fingerDragFromButtons = Object.assign({ startedAtScrollY: 160 }, await swipe(below.x + 20, below.y + 20, below.y - 230));
   await page.context().close();
 
   // The whole page at 390 px, from a page of its own: a full-page still makes this browser forget it is
@@ -362,7 +411,8 @@ async function tapBody(page, key) {
   console.log(`${evidence.stills.length} stills and evidence.json in ${OUT}`);
   for (const w of [390, 1280]) {
     const r = evidence[w].reset;
-    console.log(`${w} px, starting view: ${r.castMembers} cast members (${r.castMembersLabelled} named), ${r.movies} movies (${r.movieTitlesLabelled} titled), ${r.lines} lines`);
+    console.log(`${w} px, starting view: ${r.castMembers} cast members (${r.castMembersLabelled} named), ${r.movies} movies (${r.movieTitlesLabelled} titled), ${r.lines} lines; ` +
+      `with Sookie St. James selected ${evidence[w].sookieSelected.titled} of her ${evidence[w].sookieSelected.herMovies} movies titled`);
   }
   console.log(`console messages across all pages: ${evidence.consoleMessages}; hosts asked: ${evidence.hostsAsked.join(", ")}`);
 })().catch((error) => { console.error(error); process.exit(1); });
