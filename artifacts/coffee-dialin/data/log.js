@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-23T06:49-08:00",
+ "generated_at": "2026-12-23T09:48-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -101,7 +101,7 @@ window.DIALIN = {
    ],
    [
     "RPM",
-    "grinder motor speed; set per bag (decaf 400, Ghost Rider 1200, new bags start at 1000)"
+    "grinder motor speed; set per bag (decaf 400, Ghost Rider 1200, new bags start at 1200)"
    ],
    [
     "cut at 34",
@@ -183,9 +183,10 @@ window.DIALIN = {
   },
   "rpm_rule": {
    "why": "brittle beans (sugarcane decaf) → fewer fines wanted → low RPM; dense sweet blends → fines add body → high RPM",
-   "new_bag": "dial grind at 1000 first, then bracket RPM per bean",
+   "new_bag": "dial grind at 1200 first, then bracket RPM per bean",
    "ghost_rider": 1200,
-   "decaf_sugarcane": 400
+   "decaf_sugarcane": 400,
+   "new_bag_changed": "2026-12-23 house rule for a new bag is 1200 RPM (was 1000)"
   },
   "sections": [
    {
@@ -499,6 +500,75 @@ window.DIALIN = {
      "rpm": 1200,
      "dose_g": 18,
      "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "short_name": "Luis Aníbal Pink Bourbon",
+   "label": "Roaster not identified — Luis Aníbal Pink Bourbon (Acevedo, Huila, Colombia, washed)",
+   "verdict": null,
+   "noted_at": "2026-12-23 09:01:40.647131-08:00",
+   "offering_id": null,
+   "data": {
+    "notes": "apricot, tea rose, lemon cookie, dark honey",
+    "roast": "light",
+    "dialin": {
+     "rpm": 1200,
+     "start": {
+      "rpm": null,
+      "microns": 155
+     },
+     "settled": false
+    },
+    "opened": "2026-12-23",
+    "region": "Acevedo, Huila, Colombia",
+    "process": "washed",
+    "variety": "Pink Bourbon",
+    "bag_size": "12 oz / 340 g",
+    "producer": "Luis Aníbal",
+    "roaster_note": "Bag photo 2026-12-23: geometric animal-head logo, no roaster name visible",
+    "intake_missing": [
+     "roaster",
+     "masl",
+     "roast date",
+     "density"
+    ]
+   },
+   "shots": 1,
+   "last_shot": {
+    "id": 96,
+    "shot_at": "2026-12-23T09:01:40.801029-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 155,
+    "rpm": 1200,
+    "dose_g": 18,
+    "yield_g": 39,
+    "time_s": 16.5,
+    "ratio": 2.17,
+    "taste": null,
+    "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
+    "next_change": "→ 140",
+    "by_whom": null
+   },
+   "queued": {
+    "id": 97,
+    "shot_at": "2026-12-23T09:01:40.940724-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 140,
+    "rpm": 1200,
+    "dose_g": null,
+    "next_change": "140 µm, 1200 RPM, 18 g → 37 g, cut at 34, aim 30–35 s total. 155 ran 16.5 s (2026-12-23). Still under 25 s → 130; over 38 s → 147. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+   },
+   "queue": [
+    {
+     "id": 97,
+     "shot_at": "2026-12-23T09:01:40.940724-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 140,
+     "rpm": 1200,
+     "dose_g": null,
+     "next_change": "140 µm, 1200 RPM, 18 g → 37 g, cut at 34, aim 30–35 s total. 155 ran 16.5 s (2026-12-23). Still under 25 s → 130; over 38 s → 147. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
     }
    ]
   },
@@ -1128,6 +1198,44 @@ window.DIALIN = {
   }
  ],
  "shots": [
+  {
+   "id": 97,
+   "shot_at": "2026-12-23 09:01:40.940724-08:00",
+   "bag": "Luis Aníbal Pink Bourbon",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 140,
+   "rpm": 1200,
+   "dose_g": null,
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "140 µm, 1200 RPM, 18 g → 37 g, cut at 34, aim 30–35 s total. 155 ran 16.5 s (2026-12-23). Still under 25 s → 130; over 38 s → 147. Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 96,
+   "shot_at": "2026-12-23 09:01:40.801029-08:00",
+   "bag": "Luis Aníbal Pink Bourbon",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 155,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": "39",
+   "time_s": "16.5",
+   "ratio": "2.17",
+   "taste": null,
+   "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
+   "next_change": "→ 140",
+   "by_whom": null,
+   "data": {}
+  },
   {
    "id": 95,
    "shot_at": "2026-11-11 07:40:12.538741-08:00",
@@ -2519,13 +2627,13 @@ window.DIALIN = {
   }
  ],
  "health": {
-  "last_shot_at": "2026-11-11 07:40:12.420476-08:00",
-  "shots_7d": 0,
-  "shots_30d": 0,
-  "shots_total": 57,
-  "queued": 5,
+  "last_shot_at": "2026-12-23 09:01:40.801029-08:00",
+  "shots_7d": 1,
+  "shots_30d": 1,
+  "shots_total": 58,
+  "queued": 6,
   "bags_settled": 2,
-  "bags_dialing": 12,
+  "bags_dialing": 13,
   "backflush": {
    "last": "2026-12-21",
    "cadence_days": 90,
