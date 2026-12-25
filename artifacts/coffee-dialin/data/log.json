@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-25T06:50-08:00",
+ "generated_at": "2026-12-25T15:47-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -500,6 +500,75 @@
      "rpm": 1200,
      "dose_g": 18,
      "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "short_name": "River Phin Mystic Mountain",
+   "label": "River Phin — Lộc Rừng Mystic Mountain, Fine Robusta (Đưng K'Nớ, Vietnam, carbonic maceration anaerobic natural)",
+   "verdict": null,
+   "noted_at": "2026-12-25 15:15:35.125656-08:00",
+   "offering_id": null,
+   "data": {
+    "masl": 1100,
+    "burrs": "SSP Lab Sweet",
+    "notes": "dark cherry wine, pink lemonade, marzipan, cacao",
+    "roast": "medium dark",
+    "dialin": {
+     "start": {
+      "rpm": null,
+      "microns": 145
+     },
+     "settled": false
+    },
+    "opened": "2026-12-25",
+    "region": "Đưng K'Nớ, Vietnam",
+    "source": "bag photo 2026-12-25",
+    "process": "carbonic maceration anaerobic natural",
+    "roaster": "River Phin Coffee Roasters",
+    "species": "robusta (fine robusta)",
+    "bag_size": "8 oz",
+    "producer": "Lộc Rừng Rừ",
+    "intake_missing": [
+     "roast date",
+     "density"
+    ]
+   },
+   "shots": 1,
+   "last_shot": {
+    "id": 98,
+    "shot_at": "2026-12-25T15:15:35.265188-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 145,
+    "rpm": null,
+    "dose_g": 18,
+    "yield_g": 37.48,
+    "time_s": 15.7,
+    "ratio": 2.08,
+    "taste": null,
+    "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
+    "next_change": "→ 130",
+    "by_whom": null
+   },
+   "queued": {
+    "id": 99,
+    "shot_at": "2026-12-25T15:15:35.406932-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 130,
+    "rpm": null,
+    "dose_g": null,
+    "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+   },
+   "queue": [
+    {
+     "id": 99,
+     "shot_at": "2026-12-25T15:15:35.406932-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 130,
+     "rpm": null,
+     "dose_g": null,
+     "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
     }
    ]
   },
@@ -1198,6 +1267,47 @@
   }
  ],
  "shots": [
+  {
+   "id": 99,
+   "shot_at": "2026-12-25 15:15:35.406932-08:00",
+   "bag": "River Phin Mystic Mountain",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 130,
+   "rpm": null,
+   "dose_g": null,
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 98,
+   "shot_at": "2026-12-25 15:15:35.265188-08:00",
+   "bag": "River Phin Mystic Mountain",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 145,
+   "rpm": null,
+   "dose_g": "18",
+   "yield_g": "37.48",
+   "time_s": "15.7",
+   "ratio": "2.08",
+   "taste": null,
+   "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
+   "next_change": "→ 130",
+   "by_whom": null,
+   "data": {
+    "rpm_note": "left empty",
+    "dose_note": "dose not stated; 18 g house law"
+   }
+  },
   {
    "id": 97,
    "shot_at": "2026-12-23 09:01:40.940724-08:00",
@@ -2627,13 +2737,13 @@
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-23 09:01:40.801029-08:00",
-  "shots_7d": 1,
-  "shots_30d": 1,
-  "shots_total": 58,
-  "queued": 6,
+  "last_shot_at": "2026-12-25 15:15:35.265188-08:00",
+  "shots_7d": 2,
+  "shots_30d": 2,
+  "shots_total": 59,
+  "queued": 7,
   "bags_settled": 2,
-  "bags_dialing": 13,
+  "bags_dialing": 14,
   "backflush": {
    "last": "2026-12-21",
    "cadence_days": 90,
