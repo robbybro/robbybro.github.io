@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-26T06:47-08:00",
+ "generated_at": "2026-12-26T11:51-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -535,42 +535,24 @@ window.DIALIN = {
      "density"
     ]
    },
-   "shots": 1,
+   "shots": 2,
    "last_shot": {
-    "id": 98,
-    "shot_at": "2026-12-25T15:15:35.265188-08:00",
+    "id": 100,
+    "shot_at": "2026-12-26T11:38:36.687011-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": 145,
+    "microns": null,
     "rpm": null,
     "dose_g": 18,
-    "yield_g": 37.48,
+    "yield_g": 36.96,
     "time_s": 15.7,
-    "ratio": 2.08,
+    "ratio": 2.05,
     "taste": null,
-    "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
-    "next_change": "→ 130",
+    "verdict": "gusher again, about half the 30-35 s window; grind and RPM not stated",
+    "next_change": null,
     "by_whom": null
    },
-   "queued": {
-    "id": 99,
-    "shot_at": "2026-12-25T15:15:35.406932-08:00",
-    "burrs": "SSP Lab Sweet",
-    "microns": 130,
-    "rpm": null,
-    "dose_g": null,
-    "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
-   },
-   "queue": [
-    {
-     "id": 99,
-     "shot_at": "2026-12-25T15:15:35.406932-08:00",
-     "burrs": "SSP Lab Sweet",
-     "microns": 130,
-     "rpm": null,
-     "dose_g": null,
-     "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
-    }
-   ]
+   "queued": null,
+   "queue": []
   },
   {
    "id": 19,
@@ -1268,23 +1250,27 @@ window.DIALIN = {
  ],
  "shots": [
   {
-   "id": 99,
-   "shot_at": "2026-12-25 15:15:35.406932-08:00",
+   "id": 100,
+   "shot_at": "2026-12-26 11:38:36.687011-08:00",
    "bag": "River Phin Mystic Mountain",
    "method": "espresso",
-   "status": "queued",
+   "status": "pulled",
    "burrs": "SSP Lab Sweet",
-   "microns": 130,
+   "microns": null,
    "rpm": null,
-   "dose_g": null,
-   "yield_g": null,
-   "time_s": null,
-   "ratio": null,
+   "dose_g": "18",
+   "yield_g": "36.96",
+   "time_s": "15.7",
+   "ratio": "2.05",
    "taste": null,
-   "verdict": null,
-   "next_change": "130 µm, 18 g → 37 g, cut at 34, aim 30–35 s total, same RPM as the first shot. 145 ran 15.7 s (2026-12-25). Still under 25 s → 120; over 38 s → 137. Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
+   "verdict": "gusher again, about half the 30-35 s window; grind and RPM not stated",
+   "next_change": null,
    "by_whom": null,
-   "data": {}
+   "data": {
+    "um_note": "grind not stated; queued plan was 130",
+    "rpm_note": "RPM not stated",
+    "dose_note": "dose not stated; 18 g house law"
+   }
   },
   {
    "id": 98,
@@ -2737,11 +2723,11 @@ window.DIALIN = {
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-25 15:15:35.265188-08:00",
-  "shots_7d": 2,
-  "shots_30d": 2,
-  "shots_total": 59,
-  "queued": 7,
+  "last_shot_at": "2026-12-26 11:38:36.687011-08:00",
+  "shots_7d": 3,
+  "shots_30d": 3,
+  "shots_total": 60,
+  "queued": 6,
   "bags_settled": 2,
   "bags_dialing": 14,
   "backflush": {
