@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-27T11:47-08:00",
+ "generated_at": "2026-12-27T13:49-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -535,40 +535,40 @@ window.DIALIN = {
      "density"
     ]
    },
-   "shots": 2,
+   "shots": 3,
    "last_shot": {
-    "id": 100,
-    "shot_at": "2026-12-26T11:38:36.687011-08:00",
+    "id": 102,
+    "shot_at": "2026-12-27T12:58:12.422466-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": null,
-    "rpm": 1200,
-    "dose_g": 18,
-    "yield_g": 36.96,
-    "time_s": 15.7,
-    "ratio": 2.05,
+    "microns": 125,
+    "rpm": 400,
+    "dose_g": 17,
+    "yield_g": 35.6,
+    "time_s": 11.7,
+    "ratio": 2.09,
     "taste": null,
-    "verdict": "gusher again, about half the 30-35 s window; grind and RPM not stated",
-    "next_change": null,
+    "verdict": "gusher, about a third of the 30-35 s window; dose cut to 17 g, cut at 29 g ran on to 35.6 g",
+    "next_change": "→ 100, back to 18 g",
     "by_whom": null
    },
    "queued": {
-    "id": 101,
-    "shot_at": "2026-12-27T11:15:14.190809-08:00",
+    "id": 103,
+    "shot_at": "2026-12-27T12:58:12.553973-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": null,
+    "microns": 100,
     "rpm": 400,
-    "dose_g": null,
-    "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s."
+    "dose_g": 18,
+    "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer."
    },
    "queue": [
     {
-     "id": 101,
-     "shot_at": "2026-12-27T11:15:14.190809-08:00",
+     "id": 103,
+     "shot_at": "2026-12-27T12:58:12.553973-08:00",
      "burrs": "SSP Lab Sweet",
-     "microns": null,
+     "microns": 100,
      "rpm": 400,
-     "dose_g": null,
-     "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s."
+     "dose_g": 18,
+     "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer."
     }
    ]
   },
@@ -1268,21 +1268,40 @@ window.DIALIN = {
  ],
  "shots": [
   {
-   "id": 101,
-   "shot_at": "2026-12-27 11:15:14.190809-08:00",
+   "id": 103,
+   "shot_at": "2026-12-27 12:58:12.553973-08:00",
    "bag": "River Phin Mystic Mountain",
    "method": "espresso",
    "status": "queued",
    "burrs": "SSP Lab Sweet",
-   "microns": null,
+   "microns": 100,
    "rpm": 400,
-   "dose_g": null,
+   "dose_g": "18",
    "yield_g": null,
    "time_s": null,
    "ratio": null,
    "taste": null,
    "verdict": null,
-   "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s.",
+   "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 102,
+   "shot_at": "2026-12-27 12:58:12.422466-08:00",
+   "bag": "River Phin Mystic Mountain",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 125,
+   "rpm": 400,
+   "dose_g": "17",
+   "yield_g": "35.6",
+   "time_s": "11.7",
+   "ratio": "2.09",
+   "taste": null,
+   "verdict": "gusher, about a third of the 30-35 s window; dose cut to 17 g, cut at 29 g ran on to 35.6 g",
+   "next_change": "→ 100, back to 18 g",
    "by_whom": null,
    "data": {}
   },
@@ -2760,10 +2779,10 @@ window.DIALIN = {
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-26 11:38:36.687011-08:00",
-  "shots_7d": 3,
-  "shots_30d": 3,
-  "shots_total": 60,
+  "last_shot_at": "2026-12-27 12:58:12.422466-08:00",
+  "shots_7d": 4,
+  "shots_30d": 4,
+  "shots_total": 61,
   "queued": 7,
   "bags_settled": 2,
   "bags_dialing": 14,
