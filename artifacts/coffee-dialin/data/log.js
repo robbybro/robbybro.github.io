@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-27T06:47-08:00",
+ "generated_at": "2026-12-27T11:47-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -541,7 +541,7 @@ window.DIALIN = {
     "shot_at": "2026-12-26T11:38:36.687011-08:00",
     "burrs": "SSP Lab Sweet",
     "microns": null,
-    "rpm": null,
+    "rpm": 1200,
     "dose_g": 18,
     "yield_g": 36.96,
     "time_s": 15.7,
@@ -551,8 +551,26 @@ window.DIALIN = {
     "next_change": null,
     "by_whom": null
    },
-   "queued": null,
-   "queue": []
+   "queued": {
+    "id": 101,
+    "shot_at": "2026-12-27T11:15:14.190809-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": null,
+    "rpm": 400,
+    "dose_g": null,
+    "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s."
+   },
+   "queue": [
+    {
+     "id": 101,
+     "shot_at": "2026-12-27T11:15:14.190809-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": null,
+     "rpm": 400,
+     "dose_g": null,
+     "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s."
+    }
+   ]
   },
   {
    "id": 19,
@@ -1250,6 +1268,25 @@ window.DIALIN = {
  ],
  "shots": [
   {
+   "id": 101,
+   "shot_at": "2026-12-27 11:15:14.190809-08:00",
+   "bag": "River Phin Mystic Mountain",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": null,
+   "rpm": 400,
+   "dose_g": null,
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "400 rpm (from 1200). Grind about 10 µm finer than the 12/26 shot (grind of that shot not stated yet; if it was 130 → 120), because lower RPM makes fewer fines and runs faster. 18 g → 37 g, aim 30–35 s total. Two 1200 rpm shots both ran 15.7 s.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
    "id": 100,
    "shot_at": "2026-12-26 11:38:36.687011-08:00",
    "bag": "River Phin Mystic Mountain",
@@ -1257,7 +1294,7 @@ window.DIALIN = {
    "status": "pulled",
    "burrs": "SSP Lab Sweet",
    "microns": null,
-   "rpm": null,
+   "rpm": 1200,
    "dose_g": "18",
    "yield_g": "36.96",
    "time_s": "15.7",
@@ -1268,8 +1305,8 @@ window.DIALIN = {
    "by_whom": null,
    "data": {
     "um_note": "grind not stated; queued plan was 130",
-    "rpm_note": "RPM not stated",
-    "dose_note": "dose not stated; 18 g house law"
+    "dose_note": "dose not stated; 18 g house law",
+    "rpm_source": "1200 rpm originally"
    }
   },
   {
@@ -1280,7 +1317,7 @@ window.DIALIN = {
    "status": "pulled",
    "burrs": "SSP Lab Sweet",
    "microns": 145,
-   "rpm": null,
+   "rpm": 1200,
    "dose_g": "18",
    "yield_g": "37.48",
    "time_s": "15.7",
@@ -1290,8 +1327,8 @@ window.DIALIN = {
    "next_change": "→ 130",
    "by_whom": null,
    "data": {
-    "rpm_note": "left empty",
-    "dose_note": "dose not stated; 18 g house law"
+    "dose_note": "dose not stated; 18 g house law",
+    "rpm_source": "1200 rpm originally"
    }
   },
   {
@@ -2727,7 +2764,7 @@ window.DIALIN = {
   "shots_7d": 3,
   "shots_30d": 3,
   "shots_total": 60,
-  "queued": 6,
+  "queued": 7,
   "bags_settled": 2,
   "bags_dialing": 14,
   "backflush": {
