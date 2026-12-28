@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-28T06:49-08:00",
+ "generated_at": "2026-12-28T08:47-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -535,40 +535,40 @@ window.DIALIN = {
      "density"
     ]
    },
-   "shots": 3,
+   "shots": 4,
    "last_shot": {
-    "id": 102,
-    "shot_at": "2026-12-27T12:58:12.422466-08:00",
+    "id": 104,
+    "shot_at": "2026-12-28T07:51:13.801657-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": 125,
+    "microns": 105,
     "rpm": 400,
-    "dose_g": 17,
-    "yield_g": 35.6,
-    "time_s": 11.7,
-    "ratio": 2.09,
+    "dose_g": 18,
+    "yield_g": 36.6,
+    "time_s": 24.4,
+    "ratio": 2.03,
     "taste": null,
-    "verdict": "gusher, about a third of the 30-35 s window; dose cut to 17 g, cut at 29 g ran on to 35.6 g",
-    "next_change": "→ 100, back to 18 g",
+    "verdict": "fast, about 6 s short of the 30-35 s window",
+    "next_change": "→ 95 @ 400",
     "by_whom": null
    },
    "queued": {
-    "id": 103,
-    "shot_at": "2026-12-27T12:58:12.553973-08:00",
+    "id": 105,
+    "shot_at": "2026-12-28T07:51:13.932588-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": 100,
+    "microns": 95,
     "rpm": 400,
     "dose_g": 18,
-    "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer."
+    "next_change": "95 µm @ 400 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 105 ran 24.4 s (2026-12-28). Over 38 s → 100; still under 27 s → 85. Check the hopper is empty before pulling."
    },
    "queue": [
     {
-     "id": 103,
-     "shot_at": "2026-12-27T12:58:12.553973-08:00",
+     "id": 105,
+     "shot_at": "2026-12-28T07:51:13.932588-08:00",
      "burrs": "SSP Lab Sweet",
-     "microns": 100,
+     "microns": 95,
      "rpm": 400,
      "dose_g": 18,
-     "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer."
+     "next_change": "95 µm @ 400 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 105 ran 24.4 s (2026-12-28). Over 38 s → 100; still under 27 s → 85. Check the hopper is empty before pulling."
     }
    ]
   },
@@ -1268,13 +1268,13 @@ window.DIALIN = {
  ],
  "shots": [
   {
-   "id": 103,
-   "shot_at": "2026-12-27 12:58:12.553973-08:00",
+   "id": 105,
+   "shot_at": "2026-12-28 07:51:13.932588-08:00",
    "bag": "River Phin Mystic Mountain",
    "method": "espresso",
    "status": "queued",
    "burrs": "SSP Lab Sweet",
-   "microns": 100,
+   "microns": 95,
    "rpm": 400,
    "dose_g": "18",
    "yield_g": null,
@@ -1282,7 +1282,26 @@ window.DIALIN = {
    "ratio": null,
    "taste": null,
    "verdict": null,
-   "next_change": "100 µm @ 400 rpm, back to 18 g → 37 g, aim 30–35 s total. Cut at 34 g if it flows normally, at 30 g if it gushes again. If it still runs under 20 s, go back to 1200 rpm before going finer.",
+   "next_change": "95 µm @ 400 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 105 ran 24.4 s (2026-12-28). Over 38 s → 100; still under 27 s → 85. Check the hopper is empty before pulling.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 104,
+   "shot_at": "2026-12-28 07:51:13.801657-08:00",
+   "bag": "River Phin Mystic Mountain",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 105,
+   "rpm": 400,
+   "dose_g": "18",
+   "yield_g": "36.6",
+   "time_s": "24.4",
+   "ratio": "2.03",
+   "taste": null,
+   "verdict": "fast, about 6 s short of the 30-35 s window",
+   "next_change": "→ 95 @ 400",
    "by_whom": null,
    "data": {}
   },
@@ -2779,10 +2798,10 @@ window.DIALIN = {
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-27 12:58:12.422466-08:00",
-  "shots_7d": 4,
-  "shots_30d": 4,
-  "shots_total": 61,
+  "last_shot_at": "2026-12-28 07:51:13.801657-08:00",
+  "shots_7d": 5,
+  "shots_30d": 5,
+  "shots_total": 62,
   "queued": 7,
   "bags_settled": 2,
   "bags_dialing": 14,
