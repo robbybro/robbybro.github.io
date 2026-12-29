@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-29T06:50-08:00",
+ "generated_at": "2026-12-29T15:49-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -500,6 +500,76 @@
      "rpm": 1200,
      "dose_g": 18,
      "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+    }
+   ]
+  },
+  {
+   "id": 21,
+   "short_name": "Gloom Go To Bed",
+   "label": "Gloom Coffee — Go To Bed! Decaf (Cumbres de Nariño, Colombia)",
+   "verdict": null,
+   "noted_at": "2026-12-29 15:11:25.721667-08:00",
+   "offering_id": null,
+   "data": {
+    "burrs": "SSP Lab Sweet",
+    "decaf": true,
+    "notes": "maple candy, red cherries, shortbread cookie",
+    "roast": "not stated on the bag front",
+    "dialin": {
+     "start": {
+      "rpm": 1200,
+      "microns": 140
+     },
+     "settled": false
+    },
+    "opened": "2026-12-29",
+    "region": "Cumbres de Nariño, Colombia",
+    "source": "bag photo 2026-12-29",
+    "process": "decaf; process not stated on the bag front",
+    "roaster": "Gloom Coffee",
+    "intake_missing": [
+     "decaf process",
+     "producer",
+     "variety",
+     "masl",
+     "roast date",
+     "density"
+    ]
+   },
+   "shots": 1,
+   "last_shot": {
+    "id": 108,
+    "shot_at": "2026-12-29T15:11:25.840035-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 140,
+    "rpm": 1200,
+    "dose_g": 18,
+    "yield_g": 38,
+    "time_s": 18.6,
+    "ratio": 2.11,
+    "taste": null,
+    "verdict": "fast, about 12 s short of the 30-35 s window; first shot on the bag",
+    "next_change": "→ 120 @ 1200",
+    "by_whom": null
+   },
+   "queued": {
+    "id": 109,
+    "shot_at": "2026-12-29T15:11:25.961591-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 120,
+    "rpm": 1200,
+    "dose_g": 18,
+    "next_change": "120 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 140 @ 1200 ran 18.6 s (2026-12-29). Still under 25 s → 110; over 38 s → 130. Grind first at 1200; once the time is in the window, try 400 rpm (the decaf rule). Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+   },
+   "queue": [
+    {
+     "id": 109,
+     "shot_at": "2026-12-29T15:11:25.961591-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 120,
+     "rpm": 1200,
+     "dose_g": 18,
+     "next_change": "120 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 140 @ 1200 ran 18.6 s (2026-12-29). Still under 25 s → 110; over 38 s → 130. Grind first at 1200; once the time is in the window, try 400 rpm (the decaf rule). Burrs still seasoning and the zero is suspect, so this plans the next shot only."
     }
    ]
   },
@@ -1267,6 +1337,46 @@
   }
  ],
  "shots": [
+  {
+   "id": 109,
+   "shot_at": "2026-12-29 15:11:25.961591-08:00",
+   "bag": "Gloom Go To Bed",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 120,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "120 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 140 @ 1200 ran 18.6 s (2026-12-29). Still under 25 s → 110; over 38 s → 130. Grind first at 1200; once the time is in the window, try 400 rpm (the decaf rule). Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 108,
+   "shot_at": "2026-12-29 15:11:25.840035-08:00",
+   "bag": "Gloom Go To Bed",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 140,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": "38",
+   "time_s": "18.6",
+   "ratio": "2.11",
+   "taste": null,
+   "verdict": "fast, about 12 s short of the 30-35 s window; first shot on the bag",
+   "next_change": "→ 120 @ 1200",
+   "by_whom": null,
+   "data": {
+    "dose_note": "dose not stated; 18 g house law"
+   }
+  },
   {
    "id": 107,
    "shot_at": "2026-12-28 12:42:43.697680-08:00",
@@ -2817,13 +2927,13 @@
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-28 12:42:43.569248-08:00",
-  "shots_7d": 6,
-  "shots_30d": 6,
-  "shots_total": 63,
-  "queued": 7,
+  "last_shot_at": "2026-12-29 15:11:25.840035-08:00",
+  "shots_7d": 7,
+  "shots_30d": 7,
+  "shots_total": 64,
+  "queued": 8,
   "bags_settled": 2,
-  "bags_dialing": 14,
+  "bags_dialing": 15,
   "backflush": {
    "last": "2026-12-21",
    "cadence_days": 90,
