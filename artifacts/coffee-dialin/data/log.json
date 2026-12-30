@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-30T13:48-08:00",
+ "generated_at": "2026-12-30T14:51-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -383,18 +383,54 @@
     "Ghost Rider anchor shots on Lab Sweet stop at 2026-11-11 in the log"
    ],
    "as_of": "2026-12-30",
-   "never": "Never take one grind number for 'where the dial is' from other beans' fast shots and apply it to a new bag. On the Core burrs the in-window grind at 1000 rpm ran from 133 (DAC Booze Cruise) to 225 (Makeworth Danche) across bags.",
+   "never": "Never take one grind number for 'where the dial is' from other beans' fast shots and apply it to a new bag. On the Core burrs the in-window grind at 1000 rpm ran from 133 (Dak Booze Cruise) to 225 (Makeworth Danche) across bags.",
    "method": [
     "1. Anchor = Ghost Rider's current in-window grind on the installed burrs (150 on Lab Sweet 2026-12-30; no shot at 150 is logged). Ask for it if it is older than about two weeks while burrs.seasoning is open.",
     "2. Like bean first: same roaster, then same roast level + process. Quote the like bean's offset from Ghost Rider measured on the same burr state, never its absolute microns from another month.",
     "3. No like bean in the log: start at the anchor, say the start is unknown within about ±45 µm, and plan 20 µm steps.",
     "4. Dose is fixed at 18 g by house law, so it is not a between-bag variable; a dose change is its own step."
    ],
+   "bean_level": {
+    "why": "estimate from the bean itself (this variety, this process, this farm, this elevation), not from the roaster or the bag; use more quantifiable variables to be statistically accurate.",
+    "record": "Every bag carries data.bean: species, variety[], process, process_class, decaf, blend, country, region, farm, producer, masl_low, masl_high, roast_level, roast_date, density_g_l. null = not recorded, never inferred. Fill it at intake; write it with coffee bag set --data '{\"bean\": {...}}'.",
+    "target": "A bag's comparable result = its in-window grind (bracketed to about 32 s) minus Ghost Rider's in-window grind at the same RPM on the same burr state. Absolute microns are not comparable across burr sets or across the seasoning period.",
+    "match_order": "For a new bag, find logged bags that share variety, then process_class, then elevation within 200 m, then roast level; quote each match's offset from Ghost Rider and how many matches there are. Zero matches = say so and start at the anchor.",
+    "external_data": "EAF Zerno Grindsize Chart (the owners' sheet in links) read 2026-12-30: about 28 entries, none on Core or SSP Lab Sweet burrs, zero point differs by entry (chirp vs lock, 10-60 µm apart), different machines and doses. Not usable to add data points.",
+    "kuma_roast_level": "Kuma's own listings call Gotiti, Hunapu, Chuito and Bear Claus medium light (web search index 2026-12-30, pages not loaded).",
+    "what_adds_accuracy": [
+     "density_g_l for every bag (weigh 100 mL of beans): one measured number that stands in for variety, elevation and roast together, and one continuous variable can be fitted with far fewer bags than a category with ten kinds",
+     "a Ghost Rider shot at 1200 rpm logged in the same week as each new bag, so every bag gets an offset",
+     "dial every bag until one shot lands in the window; 7 logged bags stopped before that and give only 'finer than' or 'coarser than'",
+     "days off roast (roast_date is recorded on 9 bags) once there are enough bags"
+    ],
+    "stats_status_2026-12-30": {
+     "verdict": "No variable's effect can be estimated yet. Five bags and five candidate variables: a model with that many terms fits any five numbers exactly and predicts nothing.",
+     "condition": "Core burrs, 1000 rpm, 18 g",
+     "variety_repeats": 0,
+     "bags_with_density": 0,
+     "washed_light_spread": "Makeworth +49, Luna -1, Perdido finer than -16: at least 65 µm inside one process and roast label",
+     "bags_with_a_comparable_result": [
+      "Ghost Rider (anchor)",
+      "Makeworth Danche +49",
+      "Kuma Gotiti +12",
+      "Luna Victor Florez -1",
+      "VdC Decaf -28",
+      "Dak Booze Cruise -45"
+     ],
+     "honey_process_bags_with_shots": 0
+    },
+    "density_by_process_sources": [
+     "Yulianti et al., Food Science and Technology 42, 2022 (one Indonesian arabica): roasted bulk density natural 0.41, honey 0.41, washed 0.39 g/mL, not significantly different",
+     "Moon et al., AgriEngineering 6(3), 2024-07-16 (Thai arabica, green): no consistent process effect on density",
+     "Royal Coffee, Green Coffee Analytics Part IV, 2016-10-19 (green): higher elevation tends denser; naturals often less dense, no figure",
+     "By variety: no source with numbers found (2026-12-30)"
+    ]
+   },
    "directions": [
     {
      "claim": "At the same grind setting a darker roast flows slower, so it needs a coarser setting (not faster).",
      "status": "supported by practitioner sources only; no controlled study found",
-     "own_log": "Ghost Rider (espresso roast) sits coarser than Huver Castillo and coarser than DAC, Perdido and the decafs; but Makeworth Danche (light) sat 48 µm coarser than Ghost Rider, so it is not a rule in the log.",
+     "own_log": "Ghost Rider (espresso roast) sits coarser than Huver Castillo and coarser than Dak, Perdido and the decafs; but Makeworth Danche (light) sat 48 µm coarser than Ghost Rider, so it is not a rule in the log.",
      "sources": [
       "Counter Culture Coffee, Coffee Basics: Grind Size (date not shown): darker roast = less dense, softer, more fines, coarser setting",
       "home-barista.com and retailer guides via search 2026-12-30 (pages not read in full)",
@@ -418,7 +454,7 @@
    "like_beans": {
     "Kuma Coffee": "about Ghost Rider's setting. Gotiti (Core, 1000 rpm): 190 = 29.4 s vs Ghost Rider 177 = 27.7-31.7 s. Hunapu (Lab Sweet, Nov 2026): 198 @ 1200 = 30.4 s vs Ghost Rider 215 @ 1000 = 28.0 s. Bear Claus 120 @ 1200 = 50.1 s on 2026-12-30 with Ghost Rider at 150.",
     "Gloom Huver Castillo (Lab Sweet)": "130 @ 1200 = 17.3 s on 2026-12-30",
-    "light single origins (Core, 1000 rpm, vs Ghost Rider 177)": "Makeworth Danche 225 = 28.1 s (+48); Luna Victor Florez 175 = 32.4 s (about 0); Perdido Felipe Estela 160 = 17.6-23.8 s (finer than 160); DAC Booze Cruise 133 = 29.4 s (-44). Roast label alone does not sort these."
+    "light single origins (Core, 1000 rpm, vs Ghost Rider 177)": "Makeworth Danche 225 = 28.1 s (+48); Luna Victor Florez 175 = 32.4 s (about 0); Perdido Felipe Estela 160 = 17.6-23.8 s (finer than 160); Dak Booze Cruise 133 = 29.4 s (-44). Roast label alone does not sort these."
    },
    "default_roast": ""
   },
@@ -442,6 +478,25 @@
    "noted_at": "2026-10-10 14:47:03.577224-07:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": true,
+     "region": null,
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": null,
+     "process": "decaf, method not recorded",
+     "species": "arabica",
+     "variety": null,
+     "masl_low": null,
+     "producer": null,
+     "masl_high": null,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": null,
+     "process_class": "decaf"
+    },
     "decaf": true,
     "house": true,
     "roast": "unknown (espresso-blend roaster, likely medium)",
@@ -488,6 +543,25 @@
    "noted_at": "2026-08-31 12:00:00-07:00",
    "offering_id": 2296,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": true,
+     "decaf": false,
+     "region": null,
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Brazil + Ethiopia",
+     "process": "natural",
+     "species": "arabica",
+     "variety": null,
+     "masl_low": null,
+     "producer": null,
+     "masl_high": null,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": "espresso (medium)",
+     "process_class": "natural"
+    },
     "house": true,
     "roast": "Espresso (medium)",
     "dialin": {
@@ -559,6 +633,31 @@
    "offering_id": 52629,
    "data": {
     "url": "https://kumacoffee.com/products/bear-claus-holiday-blend",
+    "bean": {
+     "farm": "Bella Vista (Guatemala) + Karatu Coop (Kenya)",
+     "as_of": "2026-12-30",
+     "blend": true,
+     "decaf": false,
+     "region": null,
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Guatemala + Kenya",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Bourbon",
+      "SL-28",
+      "SL-34"
+     ],
+     "masl_low": 1700,
+     "producer": null,
+     "web_note": "blend shares not stated",
+     "masl_high": 2100,
+     "roast_date": "2026-12-09",
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": "medium light",
+     "process_class": "washed"
+    },
     "burrs": "SSP Lab Sweet",
     "notes": null,
     "roast": "not stated on the bag front",
@@ -629,6 +728,30 @@
    "offering_id": 40357,
    "data": {
     "url": "https://kumacoffee.com/products/guatemala-chuito-new",
+    "bean": {
+     "farm": "Chuito",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Antigua",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Guatemala",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Bourbon",
+      "Caturra"
+     ],
+     "masl_low": 1600,
+     "producer": "Luis Pedro Zelaya Zamora",
+     "web_note": "variety and roast level cited from Kuma's home-page listing, not the product page",
+     "masl_high": 1600,
+     "roast_date": "2026-12-09",
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": "medium light",
+     "process_class": "washed"
+    },
     "farm": "Chuito",
     "masl": 1600,
     "burrs": "SSP Lab Sweet",
@@ -688,6 +811,27 @@
    "noted_at": "2026-12-30 08:13:48.090221-08:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": "Finca La Golondrina",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Buesaco, Nariño",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Colombia",
+     "process": "anaerobic washed, fermented with hops and ale yeasts",
+     "species": "arabica",
+     "variety": [
+      "Geisha"
+     ],
+     "masl_low": null,
+     "producer": "Huver Castillo",
+     "masl_high": null,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": null,
+     "process_class": "anaerobic washed"
+    },
     "farm": "Finca La Golondrina",
     "burrs": "SSP Lab Sweet",
     "notes": "bergamot, yuzu, black tea, demerara",
@@ -761,6 +905,27 @@
    "noted_at": "2026-12-29 15:11:25.721667-08:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": true,
+     "region": "Cumbres de Nariño",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Colombia",
+     "process": "EA sugarcane decaf, washed",
+     "species": "arabica",
+     "variety": null,
+     "masl_low": 1800,
+     "producer": null,
+     "web_note": "variety given only as 'mixed varieties'; 14 producers; roaster's espresso start is 17 g in, 38 g out, about 26 s",
+     "masl_high": 2100,
+     "roast_date": null,
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": null,
+     "process_class": "decaf"
+    },
     "burrs": "SSP Lab Sweet",
     "decaf": true,
     "notes": "maple candy, red cherries, shortbread cookie",
@@ -831,6 +996,26 @@
    "noted_at": "2026-12-25 15:15:35.125656-08:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Đưng K'Nớ",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Vietnam",
+     "process": "carbonic maceration anaerobic natural",
+     "species": "robusta",
+     "variety": null,
+     "masl_low": 1100,
+     "producer": "Lộc Rừng Rừ",
+     "web_note": "roaster's product page (loaded directly) states no elevation; the 1,100 m is from the bag photo",
+     "masl_high": 1100,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": "medium dark",
+     "process_class": "anaerobic natural"
+    },
     "masl": 1100,
     "burrs": "SSP Lab Sweet",
     "notes": "dark cherry wine, pink lemonade, marzipan, cacao",
@@ -900,6 +1085,27 @@
    "noted_at": "2026-12-23 09:01:40.647131-08:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Acevedo, Huila",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Colombia",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Pink Bourbon"
+     ],
+     "masl_low": null,
+     "producer": "Luis Aníbal",
+     "masl_high": null,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": "light",
+     "process_class": "washed"
+    },
     "notes": "apricot, tea rose, lemon cookie, dark honey",
     "roast": "light",
     "dialin": {
@@ -969,6 +1175,28 @@
    "noted_at": "2026-11-09 07:43:26.905827-08:00",
    "offering_id": 916,
    "data": {
+    "bean": {
+     "farm": "Hunapu",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Antigua",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Guatemala",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Red Bourbon"
+     ],
+     "masl_low": 1500,
+     "producer": "Luis Pedro Zelaya Zamora",
+     "masl_high": 1800,
+     "roast_date": "2026-10-05",
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": "medium light",
+     "process_class": "washed"
+    },
     "dialin": {
      "settled": false
     },
@@ -1065,12 +1293,33 @@
   },
   {
    "id": 16,
-   "short_name": "DAC Booze Cruise",
-   "label": "DAC — Booze Cruise (Turrialba, Costa Rica, anaerobic natural Centroamericano)",
+   "short_name": "Dak Booze Cruise",
+   "label": "Dak — Booze Cruise (Turrialba, Costa Rica, anaerobic natural Centroamericano)",
    "verdict": null,
    "noted_at": "2026-10-28 06:20:35.933985-07:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Turrialba",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Costa Rica",
+     "process": "anaerobic natural",
+     "species": "arabica",
+     "variety": [
+      "Centroamericano"
+     ],
+     "masl_low": null,
+     "producer": null,
+     "masl_high": null,
+     "roast_date": "2026-10-02",
+     "density_g_l": null,
+     "roast_level": "filter",
+     "process_class": "anaerobic natural"
+    },
     "trip": "San Antonio Oct 23–27 2026",
     "notes": "purple grapes, cherry praline, brown sugar",
     "roast": "filter",
@@ -1085,12 +1334,12 @@
     "opened": "2026-10-28",
     "region": "Turrialba",
     "process": "anaerobic natural",
-    "roaster": "DAC",
+    "roaster": "Dak Coffee Roasters",
     "variety": "Centroamericano",
     "roast_date": "2026-10-02",
-    "roaster_note": "roaster name (box shows only the coffee name); not in untamped",
     "origin_country": "Costa Rica",
     "dialin_start_note": "filter roast, anaerobic natural: light single origin prior 165–170 @ 1000; dial grind first, then bracket RPM. Elevation not on box, so no Ode setting yet",
+    "roaster_name_note": "the roaster is Dak, not DAC (earlier mis-heard). Box shows only the coffee name.",
     "roaster_in_untamped": false
    },
    "shots": 5,
@@ -1120,6 +1369,27 @@
    "noted_at": "2026-10-28 06:20:35.790734-07:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Cajamarca",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Peru",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Yellow Caturra"
+     ],
+     "masl_low": 2000,
+     "producer": "Felipe Estela",
+     "masl_high": 2100,
+     "roast_date": "2026-10-07",
+     "density_g_l": null,
+     "roast_level": "light",
+     "process_class": "washed"
+    },
     "trip": "San Antonio Oct 23–27 2026",
     "grams": 250,
     "notes": "peaches, manuka honey, lime leaf",
@@ -1199,6 +1469,29 @@
    "noted_at": "2026-10-19 11:34:55.149839-07:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": "Banko Gotiti washing station",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Gedeb, Gedeo Zone",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Ethiopia",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Ethiopian heirloom"
+     ],
+     "masl_low": 1900,
+     "producer": null,
+     "web_note": "values are from Kuma's Banko Gotiti listings, which may be a different harvest from this bag",
+     "masl_high": 2100,
+     "roast_date": "2026-10-05",
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": "medium light",
+     "process_class": "washed"
+    },
     "roast": "2026-10-05",
     "dialin": {
      "start": {
@@ -1238,6 +1531,27 @@
    "offering_id": null,
    "data": {
     "use": "espresso + filter blend",
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": true,
+     "decaf": false,
+     "region": null,
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Guatemala + Costa Rica + Ethiopia",
+     "process": "washed + natural",
+     "species": "arabica",
+     "variety": null,
+     "masl_low": null,
+     "producer": null,
+     "web_note": "roaster's pages disagree on components (Guatemala + Costa Rica + Ethiopia vs Guatemala + Ethiopia)",
+     "masl_high": null,
+     "roast_date": null,
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": "medium (3 of 5 on the bag)",
+     "process_class": "mixed"
+    },
     "burrs": "Core",
     "grams": 309,
     "notes": "chocolate torte, black cherry, harmonized",
@@ -1310,6 +1624,27 @@
    "offering_id": 27675,
    "data": {
     "url": "https://enjoylunacoffee.com/products/victor-florez-washed-chiroso-urrao-colombia",
+    "bean": {
+     "farm": "La Cartagena",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Urrao, Antioquia",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Colombia",
+     "process": "washed, 48 h whole-cherry + 60-66 h tank ferment",
+     "species": "arabica",
+     "variety": [
+      "Chiroso"
+     ],
+     "masl_low": null,
+     "producer": "Victor Florez",
+     "masl_high": null,
+     "roast_date": "2026-09-22",
+     "density_g_l": null,
+     "roast_level": "light",
+     "process_class": "washed"
+    },
     "farm": "La Cartagena",
     "grams": 250,
     "notes": "pear, butter cookie, satsuma; poached pear, fresh blueberry, orange butter cookie",
@@ -1373,6 +1708,30 @@
    "offering_id": 27680,
    "data": {
     "url": "https://enjoylunacoffee.com/products/kii-aa-field-blend-washed-kirinyaga-kenya",
+    "bean": {
+     "farm": "Kii washing station",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Kirinyaga",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Kenya",
+     "process": "double washed",
+     "species": "arabica",
+     "variety": [
+      "SL28",
+      "SL34",
+      "Ruiru 11",
+      "Batian"
+     ],
+     "masl_low": null,
+     "producer": null,
+     "masl_high": null,
+     "roast_date": "2026-09-22",
+     "density_g_l": null,
+     "roast_level": "light",
+     "process_class": "washed"
+    },
     "grade": "AA",
     "grams": 250,
     "notes": "honeydew melon, herbal, forest fruits",
@@ -1414,6 +1773,28 @@
    "noted_at": "2026-10-07 12:38:21.769091-07:00",
    "offering_id": 23941,
    "data": {
+    "bean": {
+     "farm": "Danche station",
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Yirgacheffe (Gedeb)",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Ethiopia",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "74110",
+      "74112"
+     ],
+     "masl_low": 2200,
+     "producer": null,
+     "masl_high": 2200,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": "light",
+     "process_class": "washed"
+    },
     "farm": "Danche station, Gedeb (via Falcon Coffees)",
     "grams": 300,
     "notes": "lemon, cherry candy, floral",
@@ -1471,6 +1852,29 @@
    "noted_at": "2026-09-11 12:00:00-07:00",
    "offering_id": null,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": false,
+     "region": "Oaxaca",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Mexico",
+     "process": "washed",
+     "species": "arabica",
+     "variety": [
+      "Pluma Hidalgo"
+     ],
+     "masl_low": 1500,
+     "producer": "Dionisio García",
+     "web_note": "page gives 1700-1800 in the spec block and 1500-1700 in the text; stored as the outer range",
+     "masl_high": 1800,
+     "roast_date": "2026-08-16",
+     "web_source": "roaster's page as returned by a site-restricted web search 2026-12-30; the page itself did not load (HTTP 429), so unverified until someone opens it",
+     "density_g_l": null,
+     "roast_level": null,
+     "process_class": "washed"
+    },
     "farm": "Dionisio García",
     "roast": "single origin (level TBD — lighter than GR per flow)",
     "dialin": {
@@ -1555,6 +1959,28 @@
    "noted_at": "2026-08-31 12:00:00-07:00",
    "offering_id": 943,
    "data": {
+    "bean": {
+     "farm": null,
+     "as_of": "2026-12-30",
+     "blend": false,
+     "decaf": true,
+     "region": "Valle del Cauca",
+     "source": "bag data + untamped as of 2026-12-30; null = not recorded, never inferred",
+     "country": "Colombia",
+     "process": "EA sugarcane decaf",
+     "species": "arabica",
+     "variety": [
+      "Caturra",
+      "Castillo"
+     ],
+     "masl_low": 1750,
+     "producer": null,
+     "masl_high": 1750,
+     "roast_date": null,
+     "density_g_l": null,
+     "roast_level": null,
+     "process_class": "decaf"
+    },
     "dialin": {
      "rpm": 400,
      "burrs": "Core",
@@ -2181,7 +2607,7 @@
   {
    "id": 70,
    "shot_at": "2026-10-30 06:49:24.898864-07:00",
-   "bag": "DAC Booze Cruise",
+   "bag": "Dak Booze Cruise",
    "method": "espresso",
    "status": "pulled",
    "burrs": "Core",
@@ -2200,7 +2626,7 @@
   {
    "id": 68,
    "shot_at": "2026-10-29 14:32:11.357851-07:00",
-   "bag": "DAC Booze Cruise",
+   "bag": "Dak Booze Cruise",
    "method": "espresso",
    "status": "pulled",
    "burrs": "Core",
@@ -2219,7 +2645,7 @@
   {
    "id": 66,
    "shot_at": "2026-10-29 10:10:05.366009-07:00",
-   "bag": "DAC Booze Cruise",
+   "bag": "Dak Booze Cruise",
    "method": "espresso",
    "status": "pulled",
    "burrs": "Core",
@@ -2238,7 +2664,7 @@
   {
    "id": 64,
    "shot_at": "2026-10-28 13:45:59.021307-07:00",
-   "bag": "DAC Booze Cruise",
+   "bag": "Dak Booze Cruise",
    "method": "espresso",
    "status": "pulled",
    "burrs": "Core",
@@ -2257,7 +2683,7 @@
   {
    "id": 62,
    "shot_at": "2026-10-28 08:35:39.380766-07:00",
-   "bag": "DAC Booze Cruise",
+   "bag": "Dak Booze Cruise",
    "method": "espresso",
    "status": "pulled",
    "burrs": "Core",
