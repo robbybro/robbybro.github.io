@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-30T06:51-08:00",
+ "generated_at": "2026-12-30T08:48-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -500,6 +500,79 @@
      "rpm": 1200,
      "dose_g": 18,
      "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "short_name": "Gloom Huver Castillo",
+   "label": "Gloom Coffee — Huver Castillo Geisha (Finca La Golondrina, Buesaco, Nariño, Colombia, anaerobic washed, hops + ale yeasts)",
+   "verdict": null,
+   "noted_at": "2026-12-30 08:13:48.090221-08:00",
+   "offering_id": null,
+   "data": {
+    "farm": "Finca La Golondrina",
+    "burrs": "SSP Lab Sweet",
+    "notes": "bergamot, yuzu, black tea, demerara",
+    "roast": "not stated on the bag front",
+    "dialin": {
+     "start": {
+      "rpm": 1200,
+      "microns": 130
+     },
+     "settled": false
+    },
+    "opened": "2026-12-30",
+    "region": "Buesaco, Nariño, Colombia",
+    "source": "bag photo 2026-12-30",
+    "process": "anaerobic washed, fermented with hops and ale yeasts",
+    "roaster": "Gloom Coffee",
+    "variety": "Geisha",
+    "producer": "Huver Castillo",
+    "intake_missing": [
+     "roast level",
+     "roast date",
+     "masl",
+     "density"
+    ],
+    "origin_country": "Colombia",
+    "dialin_start_note": "130 @ 1200 is an estimate from Lab Sweet shots in the last week, not from the 165-170 light single origin prior (that prior is Core-burr data): Luis Aníbal Pink Bourbon (light washed Colombia) ran 16.5 s at 155 @ 1200 on 2026-12-23; Gloom Go To Bed decaf ran 18.6 s at 140 @ 1200 on 2026-12-29; kv Lab Sweet espresso band is 125-150. Burrs still seasoning and the zero is suspect.",
+    "roaster_in_untamped": false
+   },
+   "shots": 1,
+   "last_shot": {
+    "id": 111,
+    "shot_at": "2026-12-30T08:15:39.571448-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 130,
+    "rpm": 1200,
+    "dose_g": 18,
+    "yield_g": 38.45,
+    "time_s": 17.3,
+    "ratio": 2.14,
+    "taste": null,
+    "verdict": "fast, about 13 s short of the 30-35 s window; first shot on the bag",
+    "next_change": "→ 110 @ 1200",
+    "by_whom": null
+   },
+   "queued": {
+    "id": 112,
+    "shot_at": "2026-12-30T08:15:39.696364-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 110,
+    "rpm": 1200,
+    "dose_g": 18,
+    "next_change": "110 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 130 @ 1200 ran 17.3 s (2026-12-30). A 20 µm step, not 10: this far from the window 10 µm has bought only about 1–3 s. Under 25 s → 100; 25–29 s → 105; over 38 s → 118. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+   },
+   "queue": [
+    {
+     "id": 112,
+     "shot_at": "2026-12-30T08:15:39.696364-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 110,
+     "rpm": 1200,
+     "dose_g": 18,
+     "next_change": "110 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 130 @ 1200 ran 17.3 s (2026-12-30). A 20 µm step, not 10: this far from the window 10 µm has bought only about 1–3 s. Under 25 s → 100; 25–29 s → 105; over 38 s → 118. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
     }
    ]
   },
@@ -1337,6 +1410,44 @@
   }
  ],
  "shots": [
+  {
+   "id": 112,
+   "shot_at": "2026-12-30 08:15:39.696364-08:00",
+   "bag": "Gloom Huver Castillo",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 110,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "110 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 130 @ 1200 ran 17.3 s (2026-12-30). A 20 µm step, not 10: this far from the window 10 µm has bought only about 1–3 s. Under 25 s → 100; 25–29 s → 105; over 38 s → 118. Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 111,
+   "shot_at": "2026-12-30 08:15:39.571448-08:00",
+   "bag": "Gloom Huver Castillo",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 130,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": "38.45",
+   "time_s": "17.3",
+   "ratio": "2.14",
+   "taste": null,
+   "verdict": "fast, about 13 s short of the 30-35 s window; first shot on the bag",
+   "next_change": "→ 110 @ 1200",
+   "by_whom": null,
+   "data": {}
+  },
   {
    "id": 109,
    "shot_at": "2026-12-29 15:11:25.961591-08:00",
@@ -2927,13 +3038,13 @@
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-29 15:11:25.840035-08:00",
-  "shots_7d": 7,
-  "shots_30d": 7,
-  "shots_total": 64,
-  "queued": 8,
+  "last_shot_at": "2026-12-30 08:15:39.571448-08:00",
+  "shots_7d": 8,
+  "shots_30d": 8,
+  "shots_total": 65,
+  "queued": 9,
   "bags_settled": 2,
-  "bags_dialing": 15,
+  "bags_dialing": 16,
   "backflush": {
    "last": "2026-12-21",
    "cadence_days": 90,
