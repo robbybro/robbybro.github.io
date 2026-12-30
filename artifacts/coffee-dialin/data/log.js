@@ -1,5 +1,5 @@
 window.DIALIN = {
- "generated_at": "2026-12-30T09:52-08:00",
+ "generated_at": "2026-12-30T13:48-08:00",
  "source": "postgres claude: coffee_bags, coffee_shots, coffee_experiments, kv coffee-dialin, coffee_* (untamped), kv marzocco-telemetry",
  "rules": {
   "_doc": "Espresso house rules for Balthamos (Linea Mini R) + Zerno Z2. SOURCE OF TRUTH since 2026-10-10 (the Coffee Dial-In sheet is retired; its Reference tab is preserved verbatim in `sections`). Shots live in coffee_shots, bags in coffee_bags (data.dialin). Edit `laws`/`priors`/`rules` here; the public page renders `sections` and these fields.",
@@ -76,7 +76,7 @@ window.DIALIN = {
    "baking_soda_g_per_gal": 0.3
   },
   "priors": {
-   "note": "then dial grind at one RPM until time is in window; only then bracket RPM",
+   "note": "READ `estimation` FIRST (2026-12-30): the micron priors below are Core-burr numbers and are not a start on Lab Sweet. Then dial grind at one RPM until time is in window; only then bracket RPM",
    "espresso_blend": {
     "microns": 180
    },
@@ -375,6 +375,53 @@ window.DIALIN = {
    "re-zero after every burr swap: loosen knob 1–2 turns, run to first chirp, set dial to 0",
    "RDT 1–2 sprays max (more = clumps)"
   ],
+  "estimation": {
+   "why": "Do not make things up; say unknown.",
+   "gaps": [
+    "density is not measured for any bag (new_bag_intake asks for it: weigh 100 mL of beans)",
+    "roast level is rarely on the bag",
+    "Ghost Rider anchor shots on Lab Sweet stop at 2026-11-11 in the log"
+   ],
+   "as_of": "2026-12-30",
+   "never": "Never take one grind number for 'where the dial is' from other beans' fast shots and apply it to a new bag. On the Core burrs the in-window grind at 1000 rpm ran from 133 (DAC Booze Cruise) to 225 (Makeworth Danche) across bags.",
+   "method": [
+    "1. Anchor = Ghost Rider's current in-window grind on the installed burrs (150 on Lab Sweet 2026-12-30; no shot at 150 is logged). Ask for it if it is older than about two weeks while burrs.seasoning is open.",
+    "2. Like bean first: same roaster, then same roast level + process. Quote the like bean's offset from Ghost Rider measured on the same burr state, never its absolute microns from another month.",
+    "3. No like bean in the log: start at the anchor, say the start is unknown within about ±45 µm, and plan 20 µm steps.",
+    "4. Dose is fixed at 18 g by house law, so it is not a between-bag variable; a dose change is its own step."
+   ],
+   "directions": [
+    {
+     "claim": "At the same grind setting a darker roast flows slower, so it needs a coarser setting (not faster).",
+     "status": "supported by practitioner sources only; no controlled study found",
+     "own_log": "Ghost Rider (espresso roast) sits coarser than Huver Castillo and coarser than DAC, Perdido and the decafs; but Makeworth Danche (light) sat 48 µm coarser than Ghost Rider, so it is not a rule in the log.",
+     "sources": [
+      "Counter Culture Coffee, Coffee Basics: Grind Size (date not shown): darker roast = less dense, softer, more fines, coarser setting",
+      "home-barista.com and retailer guides via search 2026-12-30 (pages not read in full)",
+      "Uman et al., Scientific Reports, 2016-04-18: did not test dark roast"
+     ]
+    },
+    {
+     "claim": "Denser beans (higher elevation, lighter roast) make fewer fines, flow faster at the same setting and need a finer grind.",
+     "status": "supported by blogs only; not confirmed by a study",
+     "own_log": "untestable: no bag has a measured density. Elevation does not sort the log (Makeworth 2,200 m = 225; Perdido 2,000-2,100 m = finer than 160).",
+     "sources": [
+      "papelespresso.com bean-density guide and others via search 2026-12-30",
+      "Uman et al. 2016: particle size distribution independent of origin and processing across four light/medium coffees; densities not measured"
+     ]
+    },
+    {
+     "claim": "Denser beans absorb more water in the puck and that slows the flow.",
+     "status": "unknown; no source found. Puck swelling is real in the physics literature (arXiv 2512.21528, Dec 2025; size of the effect contested) but nothing read ties it to bean density, elevation or variety."
+    }
+   ],
+   "like_beans": {
+    "Kuma Coffee": "about Ghost Rider's setting. Gotiti (Core, 1000 rpm): 190 = 29.4 s vs Ghost Rider 177 = 27.7-31.7 s. Hunapu (Lab Sweet, Nov 2026): 198 @ 1200 = 30.4 s vs Ghost Rider 215 @ 1000 = 28.0 s. Bear Claus 120 @ 1200 = 50.1 s on 2026-12-30 with Ghost Rider at 150.",
+    "Gloom Huver Castillo (Lab Sweet)": "130 @ 1200 = 17.3 s on 2026-12-30",
+    "light single origins (Core, 1000 rpm, vs Ghost Rider 177)": "Makeworth Danche 225 = 28.1 s (+48); Luna Victor Florez 175 = 32.4 s (about 0); Perdido Felipe Estela 160 = 17.6-23.8 s (finer than 160); DAC Booze Cruise 133 = 29.4 s (-44). Roast label alone does not sort these."
+   },
+   "default_roast": ""
+  },
   "prep_chain": [
    "weigh",
    "RDT 1–2 sprays",
@@ -483,23 +530,153 @@ window.DIALIN = {
     "by_whom": null
    },
    "queued": {
-    "id": 95,
-    "shot_at": "2026-11-11T07:40:12.538741-08:00",
+    "id": 118,
+    "shot_at": "2026-12-30T13:17:28.286019-08:00",
     "burrs": "SSP Lab Sweet",
-    "microns": 205,
+    "microns": 150,
     "rpm": 1200,
     "dose_g": 18,
-    "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+    "next_change": "150 µm, 18 g → 37 g, cut at 34. Ghost Rider needs 150 now on the Lab Sweet burrs. 1200 is the house rule for this bag. Replaces the 205 plan from 2026-11-11."
    },
    "queue": [
     {
-     "id": 95,
-     "shot_at": "2026-11-11T07:40:12.538741-08:00",
+     "id": 118,
+     "shot_at": "2026-12-30T13:17:28.286019-08:00",
      "burrs": "SSP Lab Sweet",
-     "microns": 205,
+     "microns": 150,
      "rpm": 1200,
      "dose_g": 18,
-     "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only."
+     "next_change": "150 µm, 18 g → 37 g, cut at 34. Ghost Rider needs 150 now on the Lab Sweet burrs. 1200 is the house rule for this bag. Replaces the 205 plan from 2026-11-11."
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "short_name": "Kuma Bear Claus",
+   "label": "Kuma — Bear Claus Holiday Blend",
+   "verdict": null,
+   "noted_at": "2026-12-30 13:10:50.103068-08:00",
+   "offering_id": 52629,
+   "data": {
+    "url": "https://kumacoffee.com/products/bear-claus-holiday-blend",
+    "burrs": "SSP Lab Sweet",
+    "notes": null,
+    "roast": "not stated on the bag front",
+    "dialin": {
+     "start": {
+      "rpm": 1200,
+      "microns": 120
+     },
+     "settled": false
+    },
+    "opened": "2026-12-30",
+    "source": "bag photo 2026-12-30; roast date (December 9)",
+    "process": "blend; components not stated on the bag front",
+    "roaster": "Kuma Coffee",
+    "roast_date": "2026-12-09",
+    "intake_missing": [
+     "blend components",
+     "roast level",
+     "process",
+     "masl",
+     "density"
+    ],
+    "dialin_start_note": "120 @ 1200 is an estimate: Lab Sweet shots Dec 23-30 at 1200 rpm put a light single origin start at 110 (155 ran 16.5 s, 140 ran 18.6 s, 130 ran 17.3 s, 95 ran 27.1 s, four different bags); the house prior puts a blend 10-15 µm coarser than a light single origin (kv priors: blend 180, light single origin 165-170, Core-burr numbers). The offset assumes Bear Claus is roasted like an espresso blend; the bag front does not say. Burrs still seasoning and the zero is suspect."
+   },
+   "shots": 1,
+   "last_shot": {
+    "id": 115,
+    "shot_at": "2026-12-30T13:15:34.818362-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 120,
+    "rpm": 1200,
+    "dose_g": 18,
+    "yield_g": 36.96,
+    "time_s": 50.1,
+    "ratio": 2.05,
+    "taste": null,
+    "verdict": "slow, about 15 s over the 30-35 s window; first shot on the bag. The 120 start was Claude's estimate and was too fine",
+    "next_change": "→ 150 @ 1200 (probably closer to 150, where Ghost Rider is now)",
+    "by_whom": null
+   },
+   "queued": {
+    "id": 116,
+    "shot_at": "2026-12-30T13:17:27.81397-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 150,
+    "rpm": 1200,
+    "dose_g": 18,
+    "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 120 @ 1200 ran 50.1 s (2026-12-30). 150 is the number: where Ghost Rider is now. Kuma bags have run at about Ghost Rider's setting twice before (Gotiti, Hunapu). Over 38 s → 160; under 25 s → 140."
+   },
+   "queue": [
+    {
+     "id": 116,
+     "shot_at": "2026-12-30T13:17:27.81397-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 150,
+     "rpm": 1200,
+     "dose_g": 18,
+     "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 120 @ 1200 ran 50.1 s (2026-12-30). 150 is the number: where Ghost Rider is now. Kuma bags have run at about Ghost Rider's setting twice before (Gotiti, Hunapu). Over 38 s → 160; under 25 s → 140."
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "short_name": "Kuma Chuito",
+   "label": "Kuma — Guatemala Chuito (Antigua, washed)",
+   "verdict": null,
+   "noted_at": "2026-12-30 13:10:11.068296-08:00",
+   "offering_id": 40357,
+   "data": {
+    "url": "https://kumacoffee.com/products/guatemala-chuito-new",
+    "farm": "Chuito",
+    "masl": 1600,
+    "burrs": "SSP Lab Sweet",
+    "notes": "almond joy, orange cream, vanilla",
+    "roast": "not stated on the bag",
+    "dialin": {
+     "start": {
+      "rpm": 1200,
+      "microns": 110
+     },
+     "settled": false
+    },
+    "opened": "2026-12-30",
+    "region": "Antigua, Guatemala",
+    "source": "bag photo 2026-12-30",
+    "process": "washed",
+    "roaster": "Kuma Coffee",
+    "producer": "Luis Pedro Zelaya Zamora",
+    "roast_date": "2026-12-09",
+    "intake_missing": [
+     "roast level",
+     "variety",
+     "density"
+    ],
+    "origin_country": "Guatemala",
+    "roast_date_note": "bag stamp reads DEC 09, no year; taken as 2026",
+    "dialin_start_note": "110 @ 1200 is an estimate from Lab Sweet shots Dec 23-30, all at 1200 rpm: Pink Bourbon 155 ran 16.5 s, Gloom decaf 140 ran 18.6 s, Gloom Huver Castillo 130 ran 17.3 s, River Phin robusta 95 ran 27.1 s. Kuma Hunapu (same roaster, Guatemala) ran 30.4 s at 197.5 @ 1200 on 2026-11-10, but the dial has moved since (burrs seasoning), so that number is not the start. Zero is suspect."
+   },
+   "shots": 0,
+   "last_shot": null,
+   "queued": {
+    "id": 117,
+    "shot_at": "2026-12-30T13:17:28.052303-08:00",
+    "burrs": "SSP Lab Sweet",
+    "microns": 150,
+    "rpm": 1200,
+    "dose_g": 18,
+    "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. Replaces the 110 plan, which was wrong: Kuma Bear Claus (same roaster, same roast date) ran 50.1 s at 120 @ 1200 on 2026-12-30, and Kuma bags have run at about Ghost Rider's setting twice before (Gotiti on Core, Hunapu on Lab Sweet). Ghost Rider is at 150 now. Over 38 s → 160; under 25 s → 135."
+   },
+   "queue": [
+    {
+     "id": 117,
+     "shot_at": "2026-12-30T13:17:28.052303-08:00",
+     "burrs": "SSP Lab Sweet",
+     "microns": 150,
+     "rpm": 1200,
+     "dose_g": 18,
+     "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. Replaces the 110 plan, which was wrong: Kuma Bear Claus (same roaster, same roast date) ran 50.1 s at 120 @ 1200 on 2026-12-30, and Kuma bags have run at about Ghost Rider's setting twice before (Gotiti on Core, Hunapu on Lab Sweet). Ghost Rider is at 150 now. Over 38 s → 160; under 25 s → 135."
     }
    ]
   },
@@ -1411,6 +1588,82 @@ window.DIALIN = {
  ],
  "shots": [
   {
+   "id": 118,
+   "shot_at": "2026-12-30 13:17:28.286019-08:00",
+   "bag": "Ghost Rider",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 150,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "150 µm, 18 g → 37 g, cut at 34. Ghost Rider needs 150 now on the Lab Sweet burrs. 1200 is the house rule for this bag. Replaces the 205 plan from 2026-11-11.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 117,
+   "shot_at": "2026-12-30 13:17:28.052303-08:00",
+   "bag": "Kuma Chuito",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 150,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. Replaces the 110 plan, which was wrong: Kuma Bear Claus (same roaster, same roast date) ran 50.1 s at 120 @ 1200 on 2026-12-30, and Kuma bags have run at about Ghost Rider's setting twice before (Gotiti on Core, Hunapu on Lab Sweet). Ghost Rider is at 150 now. Over 38 s → 160; under 25 s → 135.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 116,
+   "shot_at": "2026-12-30 13:17:27.813970-08:00",
+   "bag": "Kuma Bear Claus",
+   "method": "espresso",
+   "status": "queued",
+   "burrs": "SSP Lab Sweet",
+   "microns": 150,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": null,
+   "time_s": null,
+   "ratio": null,
+   "taste": null,
+   "verdict": null,
+   "next_change": "150 µm @ 1200 rpm, 18 g → 37 g, cut at 34, aim 30–35 s total. 120 @ 1200 ran 50.1 s (2026-12-30). 150 is the number: where Ghost Rider is now. Kuma bags have run at about Ghost Rider's setting twice before (Gotiti, Hunapu). Over 38 s → 160; under 25 s → 140.",
+   "by_whom": null,
+   "data": {}
+  },
+  {
+   "id": 115,
+   "shot_at": "2026-12-30 13:15:34.818362-08:00",
+   "bag": "Kuma Bear Claus",
+   "method": "espresso",
+   "status": "pulled",
+   "burrs": "SSP Lab Sweet",
+   "microns": 120,
+   "rpm": 1200,
+   "dose_g": "18",
+   "yield_g": "36.96",
+   "time_s": "50.1",
+   "ratio": "2.05",
+   "taste": null,
+   "verdict": "slow, about 15 s over the 30-35 s window; first shot on the bag. The 120 start was Claude's estimate and was too fine",
+   "next_change": "→ 150 @ 1200 (probably closer to 150, where Ghost Rider is now)",
+   "by_whom": null,
+   "data": {}
+  },
+  {
    "id": 112,
    "shot_at": "2026-12-30 08:15:39.696364-08:00",
    "bag": "Gloom Huver Castillo",
@@ -1644,25 +1897,6 @@ window.DIALIN = {
    "taste": null,
    "verdict": "gusher, about half the 30-35 s window; first shot on the bag",
    "next_change": "→ 140",
-   "by_whom": null,
-   "data": {}
-  },
-  {
-   "id": 95,
-   "shot_at": "2026-11-11 07:40:12.538741-08:00",
-   "bag": "Ghost Rider",
-   "method": "espresso",
-   "status": "queued",
-   "burrs": "SSP Lab Sweet",
-   "microns": 205,
-   "rpm": 1200,
-   "dose_g": "18",
-   "yield_g": null,
-   "time_s": null,
-   "ratio": null,
-   "taste": null,
-   "verdict": null,
-   "next_change": "205 @ 1200, 18 g, cut at 34, aim 30–35 s total. 215 @ 1200 ran 16.8 s (2026-11-11). Still fast → 195; choked or over 40 s → 210. Burrs still seasoning and the zero is suspect, so this plans the next shot only.",
    "by_whom": null,
    "data": {}
   },
@@ -3038,13 +3272,13 @@ window.DIALIN = {
   }
  ],
  "health": {
-  "last_shot_at": "2026-12-30 08:15:39.571448-08:00",
-  "shots_7d": 7,
-  "shots_30d": 8,
-  "shots_total": 65,
-  "queued": 9,
+  "last_shot_at": "2026-12-30 13:15:34.818362-08:00",
+  "shots_7d": 8,
+  "shots_30d": 9,
+  "shots_total": 66,
+  "queued": 11,
   "bags_settled": 2,
-  "bags_dialing": 16,
+  "bags_dialing": 18,
   "backflush": {
    "last": "2026-12-21",
    "cadence_days": 90,
@@ -3055,6 +3289,45 @@ window.DIALIN = {
  },
  "origin": {
   "provenance": [
+   {
+    "bag": "Kuma Bear Claus",
+    "offering_id": 52629,
+    "title": "Bear Claus Holiday Blend *NEW*",
+    "url": "https://kumacoffee.com/products/bear-claus-holiday-blend",
+    "roaster": "Kuma Coffee",
+    "roaster_city": "Seattle, WA",
+    "roaster_country": "USA",
+    "lat": 47.6062,
+    "lng": -122.3321,
+    "website": "https://kumacoffee.com",
+    "producer_id": null,
+    "producer": null,
+    "producer_country": null,
+    "producer_region": null,
+    "also_roasted_by": null,
+    "origin": {}
+   },
+   {
+    "bag": "Kuma Chuito",
+    "offering_id": 40357,
+    "title": "Guatemala Chuito *New*",
+    "url": "https://kumacoffee.com/products/guatemala-chuito-new",
+    "roaster": "Kuma Coffee",
+    "roaster_city": "Seattle, WA",
+    "roaster_country": "USA",
+    "lat": 47.6062,
+    "lng": -122.3321,
+    "website": "https://kumacoffee.com",
+    "producer_id": 36162,
+    "producer": "Chuito *New*",
+    "producer_country": "Guatemala",
+    "producer_region": null,
+    "also_roasted_by": null,
+    "origin": {
+     "country": "Guatemala",
+     "farm": "Chuito *New*"
+    }
+   },
    {
     "bag": "Kuma Hunapu",
     "offering_id": 916,
@@ -3686,7 +3959,7 @@ window.DIALIN = {
     "producers": 32,
     "roasters": 14,
     "offerings": 34,
-    "my_bags": 1
+    "my_bags": 2
    },
    {
     "country": "Kenya",
